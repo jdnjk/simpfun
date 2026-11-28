@@ -3,6 +3,14 @@
     xmlns:app="http://schemas.android.com/apk/res-auto">
 
     <item
+        android:id="@+id/action_settings_search"
+        android:icon="@drawable/ic_search"
+        android:title="搜索"
+        android:visible="false"
+        app:iconTint="?attr/colorOnSurface"
+        app:showAsAction="always" />
+
+    <item
         android:id="@+id/action_settings_help"
         android:icon="@drawable/ic_help"
         android:title="教程文档"

@@ -151,7 +151,6 @@ public class UpdateDownloadService extends Service {
         try {
             okhttp3.Request request = new okhttp3.Request.Builder()
                     .url(downloadUrl)
-                    .addHeader("User-Agent", "SimpfunAPP/" + BuildConfig.VERSION_NAME)
                     .build();
             okhttp3.Response response = UpdateChecker.httpClient().newCall(request).execute();
             try {

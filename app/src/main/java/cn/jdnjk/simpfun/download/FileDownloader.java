@@ -14,6 +14,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 import cn.jdnjk.simpfun.api.ApiError;
+import cn.jdnjk.simpfun.utils.UserAgentProvider;
 import okhttp3.Call;
 import okhttp3.OkHttpClient;
 import okhttp3.Request;
@@ -325,7 +326,7 @@ public final class FileDownloader {
     }
 
     private static OkHttpClient.Builder baseBuilder() {
-        return new OkHttpClient.Builder()
+        OkHttpClient.Builder builder = new OkHttpClient.Builder()
                 .connectTimeout(15, TimeUnit.SECONDS)
                 .readTimeout(30, TimeUnit.SECONDS)
                 .writeTimeout(30, TimeUnit.SECONDS)
@@ -333,6 +334,8 @@ public final class FileDownloader {
                 // 失败时换条路由透明重发，若服务端已消耗掉 uuid，重发只会拿到「链接已失效」。
                 // 关掉透明重试，失败交给调用方重新换取地址后再来。
                 .retryOnConnectionFailure(false);
+        UserAgentProvider.applyTo(builder);
+        return builder;
     }
 
     private static javax.net.ssl.X509TrustManager trustAllManager() {

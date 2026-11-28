@@ -107,6 +107,10 @@
                 android:name=".notification.DownloadCancelReceiver"
                 android:enabled="true"
                 android:exported="false" />
+        <receiver
+                android:name=".mcp.McpApprovalReceiver"
+                android:enabled="true"
+                android:exported="false" />
         <service
                 android:name=".mcp.McpServerService"
                 android:exported="false"

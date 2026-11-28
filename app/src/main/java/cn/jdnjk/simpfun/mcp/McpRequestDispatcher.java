@@ -1,9 +1,12 @@
 package cn.jdnjk.simpfun.mcp;
 
+import android.content.Context;
+
 import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
 
+import java.util.Iterator;
 import java.util.UUID;
 
 /**
@@ -11,10 +14,12 @@ import java.util.UUID;
  */
 public class McpRequestDispatcher {
 
+    private final Context appContext;
     private final McpSessionManager sessionManager;
     private final McpToolRegistry toolRegistry;
 
-    public McpRequestDispatcher(McpSessionManager sessionManager, McpToolRegistry toolRegistry) {
+    public McpRequestDispatcher(Context context, McpSessionManager sessionManager, McpToolRegistry toolRegistry) {
+        this.appContext = context == null ? null : context.getApplicationContext();
         this.sessionManager = sessionManager;
         this.toolRegistry = toolRegistry;
     }
@@ -98,7 +103,11 @@ public class McpRequestDispatcher {
             result.put("serverInfo", new JSONObject()
                     .put("name", "simpfun-mcp")
                     .put("version", "1.1.4.9"));
-            result.put("instructions", "Controls the user's simpfun Minecraft servers. Server IDs are integers. Read files before overwriting.");
+            result.put("instructions", "Controls the user's simpfun Minecraft servers. Server IDs are integers. "
+                    + "Read files before overwriting. Sensitive tools (delete, create server, upload, etc.) "
+                    + "may require the user to approve through a phone notification; if the user rejects or "
+                    + "does not respond in 30 seconds the call returns an error and nothing is executed. "
+                    + "Tools disabled in the app are hidden from tools/list and rejected on call.");
         } catch (JSONException ignored) {}
 
         return successResponse(id, result);
@@ -107,7 +116,9 @@ public class McpRequestDispatcher {
     private JSONObject handleToolsList(Object id) {
         JSONObject result = new JSONObject();
         try {
-            result.put("tools", toolRegistry.toSchemaArray());
+            result.put("tools", toolRegistry.toSchemaArray(appContext == null
+                    ? null
+                    : tool -> McpApprovalStore.isToolEnabled(appContext, tool.getName())));
         } catch (Exception ignored) {}
         return successResponse(id, result);
     }
@@ -121,9 +132,28 @@ public class McpRequestDispatcher {
         if (tool == null) {
             return errorResponse(id, McpConstants.ERROR_INVALID_PARAMS, "Unknown tool: " + name);
         }
+        // 已在 App 内禁用的工具直接拒绝，即使客户端还留着旧的 schema 也调不通
+        if (appContext != null && !McpApprovalStore.isToolEnabled(appContext, name)) {
+            return successResponse(id, buildToolResult(
+                    McpToolResult.error("该工具已在 App 的「工具管理」中被禁用")));
+        }
         JSONObject arguments = params.optJSONObject("arguments");
         if (arguments == null) {
             arguments = new JSONObject();
+        }
+
+        // 敏感工具先让用户通过通知确认，拒绝或超时直接返回，不执行工具。
+        if (appContext != null && McpApprovalStore.isRequired(appContext, name)) {
+            String denied;
+            try {
+                denied = McpApprovalManager.awaitApproval(appContext, name, summarizeArguments(arguments));
+            } catch (Exception e) {
+                // 确认流程本身出错（通知被拦截、系统限制等）时也不能让请求直接崩掉
+                denied = "确认流程异常: " + e.getMessage();
+            }
+            if (denied != null) {
+                return successResponse(id, buildToolResult(McpToolResult.error("未执行：" + denied)));
+            }
         }
 
         McpToolResult result;
@@ -135,6 +165,10 @@ public class McpRequestDispatcher {
             result = McpToolResult.error("内部错误: " + e.getMessage());
         }
 
+        return successResponse(id, buildToolResult(result));
+    }
+
+    private JSONObject buildToolResult(McpToolResult result) {
         JSONObject resultObj = new JSONObject();
         JSONArray content = new JSONArray();
         JSONObject textBlock = new JSONObject();
@@ -145,8 +179,32 @@ public class McpRequestDispatcher {
             resultObj.put("content", content);
             resultObj.put("isError", result.isError);
         } catch (Exception ignored) {}
+        return resultObj;
+    }
 
-        return successResponse(id, resultObj);
+    /** 把 arguments 压成一行给人看的摘要，放通知正文里。 */
+    private static String summarizeArguments(JSONObject arguments) {
+        if (arguments == null || arguments.length() == 0) {
+            return "";
+        }
+        StringBuilder sb = new StringBuilder();
+        Iterator<String> keys = arguments.keys();
+        while (keys.hasNext()) {
+            String key = keys.next();
+            String value = String.valueOf(arguments.opt(key));
+            if (value.length() > 80) {
+                value = value.substring(0, 80) + "…";
+            }
+            if (sb.length() > 0) {
+                sb.append(", ");
+            }
+            sb.append(key).append('=').append(value);
+            if (sb.length() > 200) {
+                sb.append("…");
+                break;
+            }
+        }
+        return sb.toString();
     }
 
     private JSONObject successResponse(Object id, JSONObject result) {

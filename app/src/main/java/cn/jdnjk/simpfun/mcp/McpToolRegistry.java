@@ -27,8 +27,16 @@ public class McpToolRegistry {
     }
 
     public JSONArray toSchemaArray() {
+        return toSchemaArray(null);
+    }
+
+    /** 按过滤器输出 schema，用于隐藏 App 内被禁用的工具。 */
+    public JSONArray toSchemaArray(java.util.function.Predicate<McpTool> filter) {
         JSONArray arr = new JSONArray();
         for (McpTool tool : tools) {
+            if (filter != null && !filter.test(tool)) {
+                continue;
+            }
             JSONObject obj = new JSONObject();
             try {
                 obj.put("name", tool.getName());

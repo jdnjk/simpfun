@@ -267,7 +267,7 @@ public class MainActivity extends AppCompatActivity {
     private void openDocumentation() {
         try {
             Intent intent = new Intent(Intent.ACTION_VIEW);
-            intent.setData(Uri.parse("https://www.yuque.com/simpfox/simpdoc/main"));
+            intent.setData(Uri.parse("https://next.simpdoc.top/docs/web"));
             startActivity(intent);
         } catch (Exception e) {
             Toast.makeText(this, "无法打开文档链接", Toast.LENGTH_SHORT).show();

@@ -7,8 +7,14 @@ import android.net.Uri;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
+import android.text.Editable;
+import android.text.TextWatcher;
 import android.view.Menu;
 import android.view.MenuItem;
+import android.view.View;
+import android.view.inputmethod.EditorInfo;
+import android.view.inputmethod.InputMethodManager;
+import android.widget.EditText;
 import android.widget.Toast;
 import androidx.appcompat.app.AppCompatActivity;
 import androidx.core.widget.NestedScrollView;
@@ -21,8 +27,8 @@ import cn.jdnjk.simpfun.ui.troubleshoot.TroubleshootActivity;
 import cn.jdnjk.simpfun.utils.ThemeUtils;
 
 public class SettingsActivity extends AppCompatActivity {
-    public static final String TUTORIAL_DOCUMENTATION_URL = "https://www.yuque.com/simpfox/simpdoc/main";
-    public static final String QQ_GROUP_HELP_URL = "https://www.yuque.com/simpfox/simpdoc/joinqqgroup";
+    public static final String TUTORIAL_DOCUMENTATION_URL = "https://next.simpdoc.top/docs/web";
+    public static final String QQ_GROUP_HELP_URL = "https://next.simpdoc.top/docs/web/qq_group";
     private static final int DEBUG_TAP_THRESHOLD = 5;
     private static final long DEBUG_TAP_WINDOW_MS = 1000L;
     private static final String DEFAULT_TITLE = "设置";
@@ -31,11 +37,23 @@ public class SettingsActivity extends AppCompatActivity {
     private final Runnable resetTapRunnable = () -> debugTapCount = 0;
     private MaterialToolbar toolbar;
     private MenuItem helpMenuItem;
+    private MenuItem searchMenuItem;
+    private View searchBar;
+    private EditText etSearch;
+    private boolean searchMode;
+    private String searchHint = "搜索";
+    private CharSequence titleBeforeSearch;
+    private ToolbarSearchListener searchListener;
     private ValueAnimator toolbarBgAnimator;
     private int toolbarBgColor;
     private int toolbarScrollTriggerPx;
     /** 顶栏问号当前打开的目标。子页面可覆盖（如 QQ 绑定页指向加群文档），离开后复原。 */
     private String helpUrl = TUTORIAL_DOCUMENTATION_URL;
+
+    /** 顶栏搜索回调，查询词变化时触发（空串表示清空）。 */
+    public interface ToolbarSearchListener {
+        void onSearchQuery(String query);
+    }
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -56,6 +74,10 @@ public class SettingsActivity extends AppCompatActivity {
             int id = item.getItemId();
             if (id == R.id.action_settings_help) {
                 openTutorialDocumentation();
+                return true;
+            }
+            if (id == R.id.action_settings_search) {
+                enterSearchMode();
                 return true;
             }
             if (id == R.id.action_add_action) {
@@ -83,6 +105,145 @@ public class SettingsActivity extends AppCompatActivity {
                     .beginTransaction()
                     .add(R.id.fragment_container, new SettingsFragment())
                     .commit();
+        }
+
+        setupToolbarSearch();
+    }
+
+    // ---------- 顶栏搜索 ----------
+
+    /**
+     * 子页面开启顶栏搜索：显示搜索图标，点击后顶栏整条变为搜索框。
+     *
+     * @param enabled  true 显示搜索图标；false 隐藏并退出搜索状态
+     * @param hint     搜索框占位文案
+     * @param listener 查询词回调，传 null 表示不再接收
+     */
+    public void setToolbarSearchEnabled(boolean enabled, String hint, ToolbarSearchListener listener) {
+        if (toolbar == null) {
+            return;
+        }
+        if (hint != null) {
+            searchHint = hint;
+        }
+        searchListener = enabled ? listener : null;
+        if (searchMenuItem == null) {
+            searchMenuItem = toolbar.getMenu().findItem(R.id.action_settings_search);
+        }
+        if (searchMenuItem != null) {
+            searchMenuItem.setVisible(enabled);
+        }
+        if (!enabled) {
+            exitSearchMode(false);
+        }
+    }
+
+    private void setupToolbarSearch() {
+        searchBar = findViewById(R.id.toolbar_search);
+        etSearch = findViewById(R.id.et_toolbar_search);
+        if (searchBar == null || etSearch == null) {
+            return;
+        }
+        searchMenuItem = toolbar.getMenu().findItem(R.id.action_settings_search);
+
+        View back = findViewById(R.id.btn_search_back);
+        if (back != null) {
+            back.setOnClickListener(v -> exitSearchMode(true));
+        }
+        View clear = findViewById(R.id.btn_search_clear);
+        if (clear != null) {
+            clear.setOnClickListener(v -> etSearch.setText(""));
+        }
+        etSearch.addTextChangedListener(new TextWatcher() {
+            @Override
+            public void beforeTextChanged(CharSequence s, int start, int count, int after) {
+            }
+
+            @Override
+            public void onTextChanged(CharSequence s, int start, int before, int count) {
+            }
+
+            @Override
+            public void afterTextChanged(Editable s) {
+                if (searchMode && searchListener != null) {
+                    searchListener.onSearchQuery(s == null ? "" : s.toString());
+                }
+            }
+        });
+        etSearch.setOnEditorActionListener((v, actionId, event) -> {
+            if (actionId == EditorInfo.IME_ACTION_SEARCH) {
+                hideKeyboard(etSearch);
+                return true;
+            }
+            return false;
+        });
+    }
+
+    private void enterSearchMode() {
+        if (searchMode || searchBar == null || etSearch == null) {
+            return;
+        }
+        searchMode = true;
+        titleBeforeSearch = toolbar.getTitle();
+        toolbar.setTitle("");
+        if (helpMenuItem != null) {
+            helpMenuItem.setVisible(false);
+        }
+        if (searchMenuItem != null) {
+            searchMenuItem.setVisible(false);
+        }
+        etSearch.setHint(searchHint);
+        etSearch.setText("");
+        searchBar.setVisibility(View.VISIBLE);
+        etSearch.requestFocus();
+        showKeyboard(etSearch);
+        if (searchListener != null) {
+            searchListener.onSearchQuery("");
+        }
+    }
+
+    private void exitSearchMode(boolean notifyListener) {
+        if (!searchMode || searchBar == null) {
+            return;
+        }
+        searchMode = false;
+        searchBar.setVisibility(View.GONE);
+        if (etSearch != null) {
+            etSearch.setText("");
+            etSearch.clearFocus();
+            hideKeyboard(etSearch);
+        }
+        toolbar.setTitle(titleBeforeSearch == null ? DEFAULT_TITLE : titleBeforeSearch);
+        if (helpMenuItem != null) {
+            helpMenuItem.setVisible(true);
+        }
+        if (searchMenuItem != null) {
+            searchMenuItem.setVisible(searchListener != null);
+        }
+        if (notifyListener && searchListener != null) {
+            searchListener.onSearchQuery("");
+        }
+    }
+
+    private void showKeyboard(View view) {
+        if (view == null) {
+            return;
+        }
+        view.postDelayed(() -> {
+            InputMethodManager imm = (InputMethodManager) getSystemService(INPUT_METHOD_SERVICE);
+            if (imm != null) {
+                imm.showSoftInput(view, InputMethodManager.SHOW_IMPLICIT);
+            }
+        }, 80);
+    }
+
+    private void hideKeyboard(View view) {
+        if (view == null) {
+            return;
+        }
+        InputMethodManager imm = (InputMethodManager) getSystemService(INPUT_METHOD_SERVICE);
+        if (imm != null) {
+            imm.hideSoftInputFromWindow(view.getWindowToken(), 0);
         }
     }
 
@@ -244,6 +405,11 @@ public class SettingsActivity extends AppCompatActivity {
 
     @Override
     public void onBackPressed() {
+        // 搜索态下返回键先收起搜索，而不是直接退出页面
+        if (searchMode) {
+            exitSearchMode(true);
+            return;
+        }
         Fragment top = getSupportFragmentManager().findFragmentById(R.id.fragment_container);
         if (top instanceof QuickCommandEditorFragment) {
             // 编辑页有未保存改动时弹窗询问，而非直接返回

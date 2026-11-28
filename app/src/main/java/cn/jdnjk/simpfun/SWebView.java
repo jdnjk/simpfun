@@ -17,6 +17,7 @@ import androidx.appcompat.app.AlertDialog;
 import androidx.appcompat.app.AppCompatActivity;
 
 import cn.jdnjk.simpfun.utils.ThemeUtils;
+import cn.jdnjk.simpfun.utils.UserAgentProvider;
 
 import com.alipay.sdk.app.PayTask;
 
@@ -42,7 +43,7 @@ public class SWebView extends AppCompatActivity {
         WebSettings webSettings = webView.getSettings();
         webSettings.setDomStorageEnabled(true);
         webSettings.setJavaScriptEnabled(true);
-        webSettings.setUserAgentString("Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/150.0.0.0 Mobile Safari/537.36 SimpfunAPP/" + BuildConfig.VERSION_NAME);
+        webSettings.setUserAgentString(UserAgentProvider.get());
         webView.setWebViewClient(new AliPayCompatWebViewClient());
         setupBackNavigation();
         loadUrlFromIntent();

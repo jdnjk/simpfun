@@ -88,6 +88,26 @@ public class FileApi {
     }
 
     /**
+     * 申请一个临时上传地址（不传输文件本身），由调用方自行 POST 上传。
+     * @param context Context
+     * @param serverId 服务器ID
+     * @param callback 回调，data 中 link 即上传地址
+     */
+    public void requestUploadLink(Context context, int serverId, Callback callback) {
+        fileTransferApi.requestUploadLink(context, serverId, new FileCallback() {
+            @Override
+            public void onSuccess(JSONObject data) {
+                callback.onSuccess(data);
+            }
+
+            @Override
+            public void onFailure(String errorMsg) {
+                callback.onFailure(errorMsg);
+            }
+        });
+    }
+
+    /**
      * 换取文件下载直链。实际下载由 {@code cn.jdnjk.simpfun.download.FileDownloader} 负责。
      * @param path 文件路径，例如 "/plugins/config.yml"
      */

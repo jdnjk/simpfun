@@ -58,9 +58,9 @@ import java.util.Locale;
 
 import cn.jdnjk.simpfun.R;
 import cn.jdnjk.simpfun.api.ins.CServerApi;
+import cn.jdnjk.simpfun.api.ins.MainApi;
 import cn.jdnjk.simpfun.api.ins.McInstallApi;
 import cn.jdnjk.simpfun.api.ins.PowerApi;
-import cn.jdnjk.simpfun.api.ins.TasksApi;
 import cn.jdnjk.simpfun.api.ins.file.FileCallback;
 import cn.jdnjk.simpfun.api.ins.file.FilesEditorApi;
 import cn.jdnjk.simpfun.notification.TaskQueueNotificationHelper;
@@ -113,6 +113,8 @@ public class CreateServer extends AppCompatActivity {
     private static final long MC_POLL_INTERVAL_MS = 5000L;
     private static final long MC_POLL_FIRST_DELAY_MS = 3000L;
     private static final int MC_POLL_MAX_FAILURES = 5;
+    /** 连续多少次 have_task=false 才认定任务队列结束（防创建瞬间误判）。 */
+    private static final int MC_IDLE_CONFIRM_POLLS = 2;
 
     private boolean mcAutoInstall = false;
     private String mcVersion = "";
@@ -131,6 +133,7 @@ public class CreateServer extends AppCompatActivity {
     private boolean mcMonitoring = false;
     private int mcMonitorInstanceId = -1;
     private int mcPollFailures = 0;
+    private int mcIdlePolls = 0;
     private boolean mcNotifEnabled = false;
     @Nullable
     private Runnable pendingMcAction;
@@ -1711,6 +1714,7 @@ public class CreateServer extends AppCompatActivity {
         mcMonitoring = true;
         mcMonitorInstanceId = instanceId;
         mcPollFailures = 0;
+        mcIdlePolls = 0;
         isSubmitting = true;
 
         layoutConfirm.setVisibility(View.GONE);
@@ -1726,36 +1730,56 @@ public class CreateServer extends AppCompatActivity {
 
     private void pollMcTasks() {
         if (!mcMonitoring || isDead()) return;
-        new TasksApi().getTasks(getApplicationContext(), mcMonitorInstanceId, new TasksApi.Callback() {
+        // 用实例详情的 have_task 判断镜像任务是否仍在执行：
+        // true = 未完成，false = 已完成（不再依赖任务队列的 running/waiting 计数）
+        new MainApi(getApplicationContext()).getInstanceDetail(token, String.valueOf(mcMonitorInstanceId),
+                new MainApi.Callback() {
             @Override
-            public void onSuccess(JSONObject data) {
+            public void onSuccess(JSONObject response) {
                 if (!mcMonitoring || isDead()) return;
-                mcPollFailures = 0;
-                int running = data.optInt("running", 0);
-                int waiting = data.optInt("waiting", 0);
-                if (running <= 0 && waiting <= 0) {
-                    writeMcInstJson();
-                } else {
-                    showMcInstallNotif("任务队列 · 运行中 " + running + " · 等待 " + waiting);
-                    mcMonitorHandler.postDelayed(mcPollRunnable, MC_POLL_INTERVAL_MS);
+                JSONObject detail = response == null ? null : response.optJSONObject("data");
+                if (detail == null) {
+                    // 详情缺失时不能判定完成，按失败计数重试
+                    onMcPollFailure("详情数据缺失");
+                    return;
                 }
+                mcPollFailures = 0;
+                if (detail.optBoolean("have_task", false)) {
+                    mcIdlePolls = 0;
+                    showMcInstallNotif("任务队列执行中…");
+                    mcMonitorHandler.postDelayed(mcPollRunnable, MC_POLL_INTERVAL_MS);
+                    return;
+                }
+                // 连续多次 have_task=false 才认定真的结束，避免创建瞬间任务尚未入队时误判
+                if (++mcIdlePolls < MC_IDLE_CONFIRM_POLLS) {
+                    showMcInstallNotif("任务队列已完成，正在确认…");
+                    mcMonitorHandler.postDelayed(mcPollRunnable, MC_POLL_INTERVAL_MS);
+                    return;
+                }
+                writeMcInstJson();
             }
 
             @Override
             public void onFailure(String errorMsg) {
                 if (!mcMonitoring || isDead()) return;
-                mcPollFailures++;
-                if (mcPollFailures >= MC_POLL_MAX_FAILURES) {
-                    mcMonitoring = false;
-                    isSubmitting = false;
-                    showMcInstallFailedNotif("任务队列查询失败: " + errorMsg);
-                    Feedback.error(findViewById(android.R.id.content), "任务队列查询失败: " + errorMsg,
-                            "重试", () -> startMcInstallMonitor(mcMonitorInstanceId));
-                } else {
-                    mcMonitorHandler.postDelayed(mcPollRunnable, MC_POLL_INTERVAL_MS);
-                }
+                onMcPollFailure(errorMsg);
             }
         });
+    }
+
+    private void onMcPollFailure(String errorMsg) {
+        mcPollFailures++;
+        // 失败不参与"无任务"判定，避免与之前累计的 false 次数凑够阈值而误判完成
+        mcIdlePolls = 0;
+        if (mcPollFailures >= MC_POLL_MAX_FAILURES) {
+            mcMonitoring = false;
+            isSubmitting = false;
+            showMcInstallFailedNotif("任务队列查询失败: " + errorMsg);
+            Feedback.error(findViewById(android.R.id.content), "任务队列查询失败: " + errorMsg,
+                    "重试", () -> startMcInstallMonitor(mcMonitorInstanceId));
+        } else {
+            mcMonitorHandler.postDelayed(mcPollRunnable, MC_POLL_INTERVAL_MS);
+        }
     }
 
     private void writeMcInstJson() {

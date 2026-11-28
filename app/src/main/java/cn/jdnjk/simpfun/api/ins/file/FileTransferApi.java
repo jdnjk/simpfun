@@ -134,6 +134,25 @@ public class FileTransferApi extends FileBaseApi {
     }
     
     /**
+     * 只申请上传地址，不上传文件本身。
+     *
+     * <p>返回 JSON 中的 {@code link} 是临时上传地址，调用方需要自己
+     * {@code POST link?directory=/目标目录/}（multipart/form-data，字段名 {@code files}）。
+     * 这样 MCP 之类的外部调用方可以直接把文件推给面板，不必经由 App 中转。
+     */
+    public void requestUploadLink(Context context, int serverId, FileCallback callback) {
+        if (context == null) {
+            invokeCallback(callback, null, false, "Context 不能为空");
+            return;
+        }
+        if (serverId <= 0) {
+            invokeCallback(callback, null, false, "无效的服务器ID");
+            return;
+        }
+        getUploadLink(context, serverId, new UploadHandle(), callback);
+    }
+
+    /**
      * 获取上传地址
      * @param context Context
      * @param serverId 服务器ID

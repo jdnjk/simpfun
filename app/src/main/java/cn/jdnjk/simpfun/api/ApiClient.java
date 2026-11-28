@@ -2,6 +2,7 @@ package cn.jdnjk.simpfun.api;
 
 import android.util.Log;
 import cn.jdnjk.simpfun.BuildConfig;
+import cn.jdnjk.simpfun.utils.UserAgentProvider;
 import okhttp3.*;
 import org.jetbrains.annotations.NotNull;
 import okio.Buffer;
@@ -17,8 +18,6 @@ public class ApiClient {
     private static ApiClient instance;
     private final OkHttpClient client;
 
-    private static final String USER_AGENT = "SimpfunAPP/"+ BuildConfig.VERSION_NAME;
-
     private ApiClient() {
         Dispatcher dispatcher = new Dispatcher();
         dispatcher.setMaxRequests(32);
@@ -29,8 +28,8 @@ public class ApiClient {
                 .connectTimeout(30, TimeUnit.SECONDS)
                 .readTimeout(60, TimeUnit.SECONDS)
                 .writeTimeout(60, TimeUnit.SECONDS)
-                .callTimeout(120, TimeUnit.SECONDS)
-                .addInterceptor(new UserAgentInterceptor());
+                .callTimeout(120, TimeUnit.SECONDS);
+        UserAgentProvider.applyTo(builder);
         if (BuildConfig.DEBUG) {
             builder.addInterceptor(new LoggingInterceptor());
         }
@@ -45,16 +44,6 @@ public class ApiClient {
 
     public OkHttpClient getClient() {
         return client;
-    }
-    private static class UserAgentInterceptor implements Interceptor {
-        @Override
-        public @NotNull Response intercept(Chain chain) throws IOException {
-            Request originalRequest = chain.request();
-            Request requestWithUserAgent = originalRequest.newBuilder()
-                    .header("User-Agent", USER_AGENT)
-                    .build();
-            return chain.proceed(requestWithUserAgent);
-        }
     }
 
     private static class LoggingInterceptor implements Interceptor {

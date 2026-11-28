@@ -41,11 +41,16 @@ public final class UpdateChecker {
 
     private static final long CHECK_INTERVAL_MS = 24 * 60 * 60 * 1000L; // 24 hours
 
-    private static final OkHttpClient client = new OkHttpClient.Builder()
-            .connectTimeout(15, TimeUnit.SECONDS)
-            .readTimeout(30, TimeUnit.SECONDS)
-            .writeTimeout(30, TimeUnit.SECONDS)
-            .build();
+    private static final OkHttpClient client = buildClient();
+
+    private static OkHttpClient buildClient() {
+        OkHttpClient.Builder builder = new OkHttpClient.Builder()
+                .connectTimeout(15, TimeUnit.SECONDS)
+                .readTimeout(30, TimeUnit.SECONDS)
+                .writeTimeout(30, TimeUnit.SECONDS);
+        UserAgentProvider.applyTo(builder);
+        return builder.build();
+    }
     private static final Handler MAIN_HANDLER = new Handler(Looper.getMainLooper());
 
     /** 供下载前台服务复用（构建下载请求）。 */
@@ -264,7 +269,6 @@ public final class UpdateChecker {
         try {
             Request request = new Request.Builder()
                     .url(GITHUB_API)
-                    .addHeader("User-Agent", "SimpfunAPP/" + BuildConfig.VERSION_NAME)
                     .build();
             Response response = client.newCall(request).execute();
             if (!response.isSuccessful()) {

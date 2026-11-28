@@ -15,19 +15,27 @@ import java.util.Set;
 import cn.jdnjk.simpfun.ui.ins.files.FileSearchEngine;
 
 import cn.jdnjk.simpfun.api.UserApi;
+import cn.jdnjk.simpfun.api.ins.CServerApi;
 import cn.jdnjk.simpfun.api.ins.FileApi;
 import cn.jdnjk.simpfun.api.ins.MainApi;
 import cn.jdnjk.simpfun.api.ins.PlanAPI;
 import cn.jdnjk.simpfun.api.ins.PowerApi;
+import cn.jdnjk.simpfun.api.ins.TasksApi;
 import cn.jdnjk.simpfun.api.ins.file.FileCallback;
+import cn.jdnjk.simpfun.api.ins.file.FileTransferApi;
 import cn.jdnjk.simpfun.model.QuickCommandNode;
 import cn.jdnjk.simpfun.service.TerminalWebSocketManager;
 import cn.jdnjk.simpfun.ui.setting.QuickCommandStorage;
+import okhttp3.Call;
+import okhttp3.Response;
 
 /**
  * 内置 MCP 工具集合。
  */
 public class McpBuiltinTools {
+
+    /** 行级读写要整体载入内存，超过这个字符数直接拒绝，避免 OOM 与写坏大文件。 */
+    private static final int MAX_TEXT_EDIT_CHARS = 2 * 1024 * 1024;
 
     public static McpToolRegistry createRegistry(Context appContext) {
         Context ctx = appContext.getApplicationContext();
@@ -39,16 +47,24 @@ public class McpBuiltinTools {
                 new ServerPowerTool(ctx, "server_stop", PowerApi.Action.STOP, "停止简幻欢服务器"),
                 new ServerPowerTool(ctx, "server_restart", PowerApi.Action.RESTART, "重启简幻欢服务器"),
                 new ServerPowerTool(ctx, "server_kill", PowerApi.Action.KILL, "强制结束简幻欢服务器"),
+                new ServerSpecsTool(ctx),
+                new ServerCreateTool(ctx),
+                new TasksListTool(ctx),
                 new FileListTool(ctx),
                 new FileSearchTool(ctx),
                 new FileReadTool(ctx),
+                new FileReadLinesTool(ctx),
                 new FileWriteTool(ctx),
+                new FileReplaceLinesTool(ctx),
                 new FileDeleteTool(ctx),
                 new FileMoveTool(ctx),
                 new FileCopyTool(ctx),
                 new FileRenameTool(ctx),
                 new FileFixPermissionsTool(ctx),
                 new FileCreateTool(ctx),
+                new FileUnzipTool(ctx),
+                new FileDownloadTool(ctx),
+                new FileUploadTool(ctx),
                 new PlanListTool(ctx),
                 new PlanCreateTool(ctx),
                 new PlanDeleteTool(ctx),
@@ -118,6 +134,70 @@ public class McpBuiltinTools {
                 r.put("text", text);
             } catch (Exception ignored) {}
             return r;
+        }
+
+        /**
+         * 按 (名称, 类型, 说明) 三元组拼 properties，减少多参数 schema 的样板代码。
+         */
+        protected JSONObject schema(JSONArray required, String... triples) {
+            JSONObject schema = new JSONObject();
+            try {
+                schema.put("type", "object");
+                JSONObject props = new JSONObject();
+                for (int i = 0; i + 2 < triples.length; i += 3) {
+                    JSONObject p = new JSONObject();
+                    p.put("type", triples[i + 1]);
+                    p.put("description", triples[i + 2]);
+                    props.put(triples[i], p);
+                }
+                schema.put("properties", props);
+                schema.put("required", required == null ? new JSONArray() : required);
+            } catch (Exception ignored) {}
+            return schema;
+        }
+
+        /** 把 CServerApi 这类返回 okhttp3.Call 的接口同步成 JSONObject（要求 code == 200）。 */
+        protected JSONObject awaitCall(Call call) throws McpToolException {
+            return bridge.await(McpConstants.REGULAR_TOOL_TIMEOUT_MS, (ok, fail) ->
+                    call.enqueue(new okhttp3.Callback() {
+                        @Override
+                        public void onFailure(okhttp3.Call c, java.io.IOException e) {
+                            fail.accept("网络失败: " + e.getMessage());
+                        }
+
+                        @Override
+                        public void onResponse(okhttp3.Call c, Response response) {
+                            try (Response r = response) {
+                                String body = r.body() == null ? "" : r.body().string();
+                                JSONObject json = new JSONObject(body);
+                                if (json.optInt("code") == 200) {
+                                    ok.accept(json);
+                                } else {
+                                    fail.accept(json.optString("msg", "HTTP " + r.code()));
+                                }
+                            } catch (Exception e) {
+                                fail.accept("解析失败: " + e.getMessage());
+                            }
+                        }
+                    }));
+        }
+        /** 读取远端文本文件，返回内容（空字符串代表成功但内容为空）。 */
+        protected String readRemoteFile(int serverId, String path) throws McpToolException {
+            JSONObject data = bridge.await(McpConstants.REGULAR_TOOL_TIMEOUT_MS, (ok, fail) ->
+                    new FileApi().fetchFileContent(appContext, serverId, path, new FileCallback() {
+                        @Override public void onSuccess(JSONObject d) { ok.accept(d); }
+                        @Override public void onFailure(String errorMsg) { fail.accept(errorMsg); }
+                    }));
+            return data.optString("content", "");
+        }
+
+        /** 覆盖写入远端文本文件。 */
+        protected JSONObject writeRemoteFile(int serverId, String path, String content) throws McpToolException {
+            return bridge.await(McpConstants.REGULAR_TOOL_TIMEOUT_MS, (ok, fail) ->
+                    new FileApi().saveFileContent(appContext, serverId, path, content, new FileCallback() {
+                        @Override public void onSuccess(JSONObject d) { ok.accept(d); }
+                        @Override public void onFailure(String errorMsg) { fail.accept(errorMsg); }
+                    }));
         }
     }
 
@@ -198,6 +278,84 @@ public class McpBuiltinTools {
             int serverId = requireServerId(args);
             JSONObject data = bridge.await(McpConstants.REGULAR_TOOL_TIMEOUT_MS, (ok, fail) ->
                     new PowerApi(appContext).powerControl(token, serverId, action, new PowerApi.Callback() {
+                        @Override public void onSuccess(JSONObject data) { ok.accept(data); }
+                        @Override public void onFailure(String errorMsg) { fail.accept(errorMsg); }
+                    }));
+            return McpToolResult.ok(data.toString());
+        }
+    }
+
+    // ---------- server_specs ----------
+    private static class ServerSpecsTool extends BaseTool {
+        ServerSpecsTool(Context context) { super(context); }
+        @Override public String getName() { return "server_specs"; }
+        @Override public String getDescription() {
+            return "查询指定镜像版本可购买的实例规格（CPU/内存/磁盘/价格/积分），创建服务器前先用它拿到 spec_id。";
+        }
+        @Override public JSONObject getInputSchema() {
+            return schema(new JSONArray().put("version_id"),
+                    "version_id", "integer", "镜像版本 ID（AutoInstall 镜像取 custom_version_id，例如 1495）",
+                    "kind_id", "integer", "镜像类别 ID，AutoInstall 为 140，默认 140",
+                    "custom", "boolean", "是否自定义镜像，默认 true");
+        }
+        @Override public McpToolResult invoke(JSONObject args) throws McpToolException {
+            String token = requireToken();
+            if (!args.has("version_id")) {
+                throw new McpToolException("缺少必需参数: version_id");
+            }
+            int versionId = args.optInt("version_id");
+            int kindId = args.optInt("kind_id", 140);
+            boolean custom = args.optBoolean("custom", true);
+            JSONObject data = awaitCall(CServerApi.getSpecList(custom, versionId, kindId, token));
+            return McpToolResult.ok(data.toString());
+        }
+    }
+
+    // ---------- server_create ----------
+    private static class ServerCreateTool extends BaseTool {
+        ServerCreateTool(Context context) { super(context); }
+        @Override public String getName() { return "server_create"; }
+        @Override public String getDescription() {
+            return "创建新的简幻欢实例（会扣除积分，危险操作，要求经过用户审批）。"
+                    + "spec_id 通过 server_specs 获取；创建后可再写入 inst.json 完成 Minecraft 版本安装。";
+        }
+        @Override public JSONObject getInputSchema() {
+            return schema(new JSONArray().put("version_id").put("spec_id"),
+                    "version_id", "integer", "镜像版本 ID",
+                    "spec_id", "integer", "实例规格 ID（server_specs 返回的 item id）",
+                    "custom", "boolean", "是否自定义镜像，默认 true");
+        }
+        @Override public McpToolResult invoke(JSONObject args) throws McpToolException {
+            String token = requireToken();
+            if (!args.has("version_id")) {
+                throw new McpToolException("缺少必需参数: version_id");
+            }
+            if (!args.has("spec_id")) {
+                throw new McpToolException("缺少必需参数: spec_id");
+            }
+            int versionId = args.optInt("version_id");
+            int specId = args.optInt("spec_id");
+            boolean custom = args.optBoolean("custom", true);
+            JSONObject data = awaitCall(CServerApi.createInstance(custom, versionId, specId, token));
+            return McpToolResult.ok("创建成功：" + data.toString()
+                    + "\n提示：Minecraft 版本与模组加载器需要写入实例根目录的 inst.json 后开服生效。");
+        }
+    }
+
+    // ---------- tasks_list ----------
+    private static class TasksListTool extends BaseTool {
+        TasksListTool(Context context) { super(context); }
+        @Override public String getName() { return "tasks_list"; }
+        @Override public String getDescription() {
+            return "获取指定服务器当前的任务队列状态（running=执行中，waiting=排队中）。"
+                    + "注意：判断镜像任务是否彻底完成建议看 server_detail 的 have_task 字段，false 表示没有未完成任务。";
+        }
+        @Override public JSONObject getInputSchema() { return singleIntSchema("server_id", "服务器 ID"); }
+        @Override public McpToolResult invoke(JSONObject args) throws McpToolException {
+            requireToken();
+            int serverId = requireServerId(args);
+            JSONObject data = bridge.await(McpConstants.REGULAR_TOOL_TIMEOUT_MS, (ok, fail) ->
+                    new TasksApi().getTasks(appContext, serverId, new TasksApi.Callback() {
                         @Override public void onSuccess(JSONObject data) { ok.accept(data); }
                         @Override public void onFailure(String errorMsg) { fail.accept(errorMsg); }
                     }));
@@ -435,6 +593,138 @@ public class McpBuiltinTools {
                 content = content.substring(0, MAX_LEN) + "\n\n... (truncated)";
             }
             return McpToolResult.ok(content);
+        }
+    }
+
+    // ---------- file_read_lines ----------
+    private static class FileReadLinesTool extends BaseTool {
+        private static final int MAX_LINES_PER_CALL = 500;
+
+        FileReadLinesTool(Context context) { super(context); }
+        @Override public String getName() { return "file_read_lines"; }
+        @Override public String getDescription() {
+            return "按行读取服务器上的文本文件，返回形如 `12| 内容` 的带行号片段，便于配合 file_replace_lines 精确替换指定行。";
+        }
+        @Override public JSONObject getInputSchema() {
+            return schema(new JSONArray().put("server_id").put("path"),
+                    "server_id", "integer", "服务器 ID",
+                    "path", "string", "文件路径",
+                    "start_line", "integer", "起始行号，从 1 开始，默认 1",
+                    "end_line", "integer", "结束行号（含），缺省为 start_line + 199",
+                    "max_lines", "integer", "本次最多返回行数，默认 200，上限 500");
+        }
+        @Override public McpToolResult invoke(JSONObject args) throws McpToolException {
+            requireToken();
+            int serverId = requireServerId(args);
+            String path = args.optString("path", "");
+            if (path.isEmpty()) {
+                throw new McpToolException("缺少必需参数: path");
+            }
+            String content = readRemoteFile(serverId, path);
+            if (content.length() > MAX_TEXT_EDIT_CHARS) {
+                throw new McpToolException("文件过大（约 " + (content.length() / 1024)
+                        + " KB），行级工具最多处理 2MB 文本，请改用 file_search 或分段处理");
+            }
+            String[] lines = content.split("\n", -1);
+            int total = lines.length;
+            int start = Math.max(1, args.optInt("start_line", 1));
+            int maxLines = Math.max(1, Math.min(MAX_LINES_PER_CALL, args.optInt("max_lines", 200)));
+            int end = args.optInt("end_line", 0);
+            if (end <= 0) {
+                end = start + maxLines - 1;
+            }
+            if (end < start) {
+                end = start;
+            }
+            end = Math.min(end, total);
+            if (start > total) {
+                return McpToolResult.ok("文件共 " + total + " 行，起始行 " + start + " 超出范围");
+            }
+            if (end - start + 1 > maxLines) {
+                end = start + maxLines - 1;
+            }
+            StringBuilder sb = new StringBuilder();
+            sb.append("共 ").append(total).append(" 行，显示 ").append(start).append('-').append(end).append('\n');
+            for (int i = start; i <= end; i++) {
+                sb.append(i).append("| ").append(lines[i - 1]).append('\n');
+            }
+            return McpToolResult.ok(sb.toString());
+        }
+    }
+
+    // ---------- file_replace_lines ----------
+    private static class FileReplaceLinesTool extends BaseTool {
+        FileReplaceLinesTool(Context context) { super(context); }
+        @Override public String getName() { return "file_replace_lines"; }
+        @Override public String getDescription() {
+            return "替换服务器文本文件中指定行区间的文本（行号从 1 开始、含首尾）；content 为空表示删除这些行，"
+                    + "可用换行写入多行。建议先用 file_read_lines 确认行号。";
+        }
+        @Override public JSONObject getInputSchema() {
+            return schema(new JSONArray().put("server_id").put("path").put("start_line").put("end_line"),
+                    "server_id", "integer", "服务器 ID",
+                    "path", "string", "文件路径",
+                    "start_line", "integer", "起始行号，从 1 开始",
+                    "end_line", "integer", "结束行号（含），与 start_line 相同表示只替换一行",
+                    "content", "string", "替换后的文本；空字符串表示删除该行区间");
+        }
+        @Override public McpToolResult invoke(JSONObject args) throws McpToolException {
+            requireToken();
+            int serverId = requireServerId(args);
+            String path = args.optString("path", "");
+            if (path.isEmpty()) {
+                throw new McpToolException("缺少必需参数: path");
+            }
+            if (!args.has("start_line")) {
+                throw new McpToolException("缺少必需参数: start_line");
+            }
+            int start = args.optInt("start_line");
+            if (start <= 0) {
+                throw new McpToolException("start_line 必须大于 0");
+            }
+            int end = Math.max(start, args.optInt("end_line", start));
+            String replacement = args.optString("content", "");
+
+            String original = readRemoteFile(serverId, path);
+            if (original.length() > MAX_TEXT_EDIT_CHARS) {
+                throw new McpToolException("文件过大（约 " + (original.length() / 1024)
+                        + " KB），行级工具最多处理 2MB 文本，请改用 SFTP 编辑器修改");
+            }
+            boolean crlf = original.contains("\r\n");
+            String[] lines = original.split("\n", -1);
+            if (start > lines.length + 1) {
+                throw new McpToolException("start_line 超出范围（文件共 " + lines.length + " 行）");
+            }
+            end = Math.min(end, lines.length);
+
+            List<String> merged = new ArrayList<>();
+            for (int i = 0; i < start - 1; i++) {
+                merged.add(lines[i]);
+            }
+            if (!replacement.isEmpty()) {
+                // 原文件是 CRLF 时把替换文本的换行也补齐，避免写出混合行尾
+                String text = crlf
+                        ? replacement.replace("\r\n", "\n").replace("\n", "\r\n")
+                        : replacement;
+                merged.addAll(Arrays.asList(text.split("\n", -1)));
+            }
+            for (int i = end; i < lines.length; i++) {
+                merged.add(lines[i]);
+            }
+
+            StringBuilder joined = new StringBuilder();
+            for (int i = 0; i < merged.size(); i++) {
+                if (i > 0) {
+                    joined.append('\n');
+                }
+                joined.append(merged.get(i));
+            }
+            writeRemoteFile(serverId, path, joined.toString());
+
+            int removed = end - start + 1;
+            int added = replacement.isEmpty() ? 0 : replacement.split("\n", -1).length;
+            return McpToolResult.ok("已替换第 " + start + '-' + end + " 行（原 " + removed
+                    + " 行 → 新 " + added + " 行），文件现在共 " + merged.size() + " 行");
         }
     }
 
@@ -721,6 +1011,139 @@ public class McpBuiltinTools {
                         @Override public void onFailure(String errorMsg) { fail.accept(errorMsg); }
                     }));
             return McpToolResult.ok(data.toString());
+        }
+    }
+
+    // ---------- file_unzip ----------
+    private static class FileUnzipTool extends BaseTool {
+        FileUnzipTool(Context context) { super(context); }
+        @Override public String getName() { return "file_unzip"; }
+        @Override public String getDescription() {
+            return "解压服务器上的压缩包到指定目录（支持面板支持的 zip / 7z 等格式）。";
+        }
+        @Override public JSONObject getInputSchema() {
+            return schema(new JSONArray().put("server_id").put("root").put("file"),
+                    "server_id", "integer", "服务器 ID",
+                    "root", "string", "解压目标目录，例如 /plugins",
+                    "file", "string", "要解压的文件名，例如 compressed2025.7z");
+        }
+        @Override public McpToolResult invoke(JSONObject args) throws McpToolException {
+            requireToken();
+            int serverId = requireServerId(args);
+            String root = args.optString("root", "/");
+            String file = args.optString("file", "");
+            if (file.isEmpty()) {
+                throw new McpToolException("缺少必需参数: file");
+            }
+            JSONObject data = bridge.await(McpConstants.AI_TOOL_TIMEOUT_MS, (ok, fail) ->
+                    new FileApi().unzipFile(appContext, serverId, root, file, new FileApi.Callback() {
+                        @Override public void onSuccess(JSONObject d) { ok.accept(d); }
+                        @Override public void onFailure(String errorMsg) { fail.accept(errorMsg); }
+                    }));
+            return McpToolResult.ok("已提交解压任务：" + data.toString());
+        }
+    }
+
+    // ---------- file_download ----------
+    private static class FileDownloadTool extends BaseTool {
+        FileDownloadTool(Context context) { super(context); }
+        @Override public String getName() { return "file_download"; }
+        @Override public String getDescription() {
+            return "换取服务器文件的下载直链（临时 URL），由调用方自行下载；链接有效期短，过期需重新获取。";
+        }
+        @Override public JSONObject getInputSchema() {
+            return schema(new JSONArray().put("server_id").put("path"),
+                    "server_id", "integer", "服务器 ID",
+                    "path", "string", "文件路径，例如 /plugins/config.yml");
+        }
+        @Override public McpToolResult invoke(JSONObject args) throws McpToolException {
+            requireToken();
+            int serverId = requireServerId(args);
+            final String path = args.optString("path", "");
+            if (path.isEmpty()) {
+                throw new McpToolException("缺少必需参数: path");
+            }
+            JSONObject data = bridge.await(McpConstants.REGULAR_TOOL_TIMEOUT_MS, (ok, fail) ->
+                    new FileApi().resolveDownloadLink(appContext, serverId, path, new FileTransferApi.LinkCallback() {
+                        @Override
+                        public void onLink(String url) {
+                            JSONObject o = new JSONObject();
+                            try {
+                                o.put("path", path);
+                                o.put("url", url);
+                                o.put("note", "临时直链，有效期短，请尽快下载");
+                            } catch (Exception ignored) {}
+                            ok.accept(o);
+                        }
+
+                        @Override
+                        public void onFailure(String errorMsg) {
+                            fail.accept(errorMsg);
+                        }
+                    }));
+            return McpToolResult.ok(data.toString());
+        }
+    }
+
+    // ---------- file_upload ----------
+    private static class FileUploadTool extends BaseTool {
+        FileUploadTool(Context context) { super(context); }
+        @Override public String getName() { return "file_upload"; }
+        @Override public String getDescription() {
+            return "申请一个上传地址并直接返回（要求经过用户审批），由调用方自己把文件 POST 上去，App 不中转文件内容。"
+                    + "上传用 multipart/form-data，文件字段名 files；链接一次性且有效期短，每次上传前重新申请。";
+        }
+        @Override public JSONObject getInputSchema() {
+            return schema(new JSONArray().put("server_id"),
+                    "server_id", "integer", "服务器 ID",
+                    "dir", "string", "目标目录，默认 /，例如 /plugins/");
+        }
+        @Override public McpToolResult invoke(JSONObject args) throws McpToolException {
+            requireToken();
+            int serverId = requireServerId(args);
+            String dir = normalizeDir(args.optString("dir", "/"));
+            JSONObject data = bridge.await(McpConstants.REGULAR_TOOL_TIMEOUT_MS, (ok, fail) ->
+                    new FileApi().requestUploadLink(appContext, serverId, new FileApi.Callback() {
+                        @Override public void onSuccess(JSONObject d) { ok.accept(d); }
+                        @Override public void onFailure(String errorMsg) { fail.accept(errorMsg); }
+                    }));
+            String link = data.optString("link", "");
+            if (link.isEmpty()) {
+                throw new McpToolException("申请上传地址失败：响应中没有 link");
+            }
+            JSONObject out = new JSONObject();
+            try {
+                out.put("upload_url", withDirectory(link, dir));
+                out.put("directory", dir);
+                out.put("method", "POST");
+                out.put("content_type", "multipart/form-data");
+                out.put("file_field", "files");
+                out.put("note", "临时上传地址，请尽快上传；每次上传前重新调用本工具。多文件用同一字段名 files 重复提交。");
+            } catch (Exception ignored) {}
+            return McpToolResult.ok(out.toString());
+        }
+
+        private static String normalizeDir(String dir) {
+            if (dir == null || dir.trim().isEmpty()) {
+                return "/";
+            }
+            String d = dir.trim();
+            if (!d.startsWith("/")) {
+                d = "/" + d;
+            }
+            if (!d.endsWith("/")) {
+                d = d + "/";
+            }
+            return d;
+        }
+
+        /** 把目标目录拼进上传地址，省得调用方自己记 query 参数。 */
+        private static String withDirectory(String link, String dir) {
+            okhttp3.HttpUrl url = okhttp3.HttpUrl.parse(link);
+            if (url == null) {
+                return link;
+            }
+            return url.newBuilder().addQueryParameter("directory", dir).build().toString();
         }
     }
 

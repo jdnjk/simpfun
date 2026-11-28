@@ -82,7 +82,7 @@ public class McpServerService extends Service {
         int port = settingsManager.getPort();
         McpSessionManager sessionManager = new McpSessionManager();
         McpToolRegistry registry = McpBuiltinTools.createRegistry(this);
-        McpRequestDispatcher dispatcher = new McpRequestDispatcher(sessionManager, registry);
+        McpRequestDispatcher dispatcher = new McpRequestDispatcher(this, sessionManager, registry);
 
         try {
             server = new McpHttpServer(port, sessionManager, dispatcher);

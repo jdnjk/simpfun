@@ -11,6 +11,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.zip.GZIPOutputStream;
 
 import cn.jdnjk.simpfun.BuildConfig;
+import cn.jdnjk.simpfun.utils.UserAgentProvider;
 import okhttp3.Call;
 import okhttp3.Callback;
 import okhttp3.HttpUrl;
@@ -63,11 +64,16 @@ public final class LogShareApi {
     private final OkHttpClient client;
 
     public LogShareApi() {
-        this(new OkHttpClient.Builder()
+        this(buildClient());
+    }
+
+    private static OkHttpClient buildClient() {
+        OkHttpClient.Builder builder = new OkHttpClient.Builder()
                 .connectTimeout(30, TimeUnit.SECONDS).readTimeout(60, TimeUnit.SECONDS)
                 .writeTimeout(60, TimeUnit.SECONDS).callTimeout(120, TimeUnit.SECONDS)
-                .retryOnConnectionFailure(false).followRedirects(false).followSslRedirects(false)
-                .build());
+                .retryOnConnectionFailure(false).followRedirects(false).followSslRedirects(false);
+        UserAgentProvider.applyTo(builder);
+        return builder.build();
     }
 
     LogShareApi(OkHttpClient client) {
@@ -129,8 +135,7 @@ public final class LogShareApi {
                 .put("source", "SimpfunAPP/" + BuildConfig.VERSION_NAME);
         if (metadata != null && metadata.length() > 0) payload.put("metadata", metadata);
         byte[] bytes = payload.toString().getBytes(StandardCharsets.UTF_8);
-        Request.Builder request = new Request.Builder().url(site.endpoint)
-                .header("User-Agent", "SimpfunAPP/" + BuildConfig.VERSION_NAME);
+        Request.Builder request = new Request.Builder().url(site.endpoint);
         if (site.gzip) {
             if (bytes.length > 20 * 1024 * 1024) throw new IOException("编码后的日志超过站点 20 MiB 请求上限");
             ByteArrayOutputStream output = new ByteArrayOutputStream();
@@ -147,7 +152,6 @@ public final class LogShareApi {
     static Request deleteRequest(SharedLog log) {
         HttpUrl url = HttpUrl.get(log.site.endpoint).newBuilder().addPathSegment(log.id).build();
         return new Request.Builder().url(url).delete()
-                .header("User-Agent", "SimpfunAPP/" + BuildConfig.VERSION_NAME)
                 .header("Authorization", "Bearer " + log.token).build();
     }
 

@@ -36,6 +36,19 @@
                 layout="@layout/view_settings_toggle_row" />
         </com.google.android.material.card.MaterialCardView>
 
+        <com.google.android.material.card.MaterialCardView
+            android:id="@+id/option_mcp_tools"
+            style="@style/Widget.Simpfun.Settings.Item"
+            android:layout_marginTop="3dp"
+            android:clickable="true"
+            android:focusable="true"
+            app:shapeAppearanceOverlay="@style/ShapeAppearance.Simpfun.Item.Single">
+
+            <include
+                android:id="@+id/row_mcp_tools"
+                layout="@layout/view_settings_entry_row" />
+        </com.google.android.material.card.MaterialCardView>
+
         <com.google.android.material.textfield.TextInputLayout
             android:id="@+id/input_mcp_port"
             style="@style/Widget.Simpfun.TextInputLayout"

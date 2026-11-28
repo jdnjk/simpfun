@@ -1,7 +1,9 @@
 package cn.jdnjk.simpfun.ui.setting;
 
+import android.Manifest;
 import android.content.Context;
 import android.content.SharedPreferences;
+import android.os.Build;
 import android.os.Bundle;
 import android.view.LayoutInflater;
 import android.view.View;
@@ -11,6 +13,8 @@ import android.widget.ImageView;
 import android.widget.TextView;
 import android.widget.Toast;
 
+import androidx.activity.result.ActivityResultLauncher;
+import androidx.activity.result.contract.ActivityResultContracts;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 import androidx.core.widget.NestedScrollView;
@@ -24,6 +28,9 @@ import com.google.android.material.textfield.TextInputLayout;
 import java.util.List;
 
 import cn.jdnjk.simpfun.R;
+import cn.jdnjk.simpfun.mcp.McpApprovalManager;
+import cn.jdnjk.simpfun.mcp.McpApprovalStore;
+import cn.jdnjk.simpfun.mcp.McpBuiltinTools;
 import cn.jdnjk.simpfun.mcp.McpServerService;
 import cn.jdnjk.simpfun.mcp.McpSettingsManager;
 import cn.jdnjk.simpfun.model.QuickCommandNode;
@@ -42,7 +49,17 @@ public class ServicesToolsFragment extends Fragment {
     private TextInputEditText etMcpPort;
     private MaterialCardView cardMcpUrl;
     private TextView tvMcpUrl;
+    private View rowMcpTools;
     private NestedScrollView scrollView;
+    /** 同一次页面停留只弹一次权限请求，避免每次 onResume 都打扰。 */
+    private boolean notificationPermissionRequested;
+
+    private final ActivityResultLauncher<String> notificationPermissionLauncher =
+            registerForActivityResult(new ActivityResultContracts.RequestPermission(), granted -> {
+                if (!granted && getContext() != null) {
+                    Toast.makeText(getContext(), "未授予通知权限，工具二次确认无法弹出", Toast.LENGTH_LONG).show();
+                }
+            });
 
     @Override
     public void onCreate(@Nullable Bundle savedInstanceState) {
@@ -59,6 +76,7 @@ public class ServicesToolsFragment extends Fragment {
         scrollView = root.findViewById(R.id.scroll_services);
 
         setupMcpSwitch(root);
+        setupMcpToolsEntry(root);
         setupMcpPortInput(root);
         setupMcpUrlCard(root);
         setupToolEntries(root);
@@ -81,6 +99,11 @@ public class ServicesToolsFragment extends Fragment {
             activity.setHelpEnabled(true);
         }
         updateMcpDisplay();
+        updateMcpToolsSummary();
+        // 已启用 MCP 时进页面就确认通知权限，否则敏感工具无法确认只能超时
+        if (mcpSettingsManager.isEnabled()) {
+            ensureNotificationPermission();
+        }
     }
 
     @Override
@@ -92,6 +115,7 @@ public class ServicesToolsFragment extends Fragment {
     @Override
     public void onDestroyView() {
         SettingsSaveManager.getInstance(requireContext()).flush();
+        notificationPermissionRequested = false;
         if (getActivity() instanceof SettingsActivity activity) {
             activity.unbindToolbarScroll(null);
         }
@@ -114,6 +138,8 @@ public class ServicesToolsFragment extends Fragment {
                     return;
                 }
                 mcpSettingsManager.setEnabled(true);
+                // 二次确认依赖通知，开启服务时顺手把权限要了
+                ensureNotificationPermission();
                 McpServerService.start(requireContext());
                 // 服务异步启动，稍后刷新以显示地址
                 if (scrollView != null) {
@@ -209,6 +235,61 @@ public class ServicesToolsFragment extends Fragment {
         bindEntryRow(rowQuickCommands, R.drawable.ic_bolt,
                 "快捷指令", "新建和编辑常用服务器操作");
         rowQuickCommands.setOnClickListener(v -> showQuickCommandManagementDialog());
+    }
+
+    /** 工具管理入口，紧贴在 MCP 开关下面。 */
+    private void setupMcpToolsEntry(View root) {
+        rowMcpTools = root.findViewById(R.id.row_mcp_tools);
+        bindEntryRow(rowMcpTools, R.drawable.ic_shield_24,
+                "工具管理", "按分类启用/禁用工具，或设置二次确认");
+        rowMcpTools.setOnClickListener(v -> openMcpToolsPage());
+    }
+
+    private void openMcpToolsPage() {
+        if (getActivity() == null) {
+            return;
+        }
+        getActivity().getSupportFragmentManager()
+                .beginTransaction()
+                .setCustomAnimations(R.anim.slide_in_right, R.anim.slide_out_left,
+                        R.anim.slide_in_left, R.anim.slide_out_right)
+                .replace(R.id.fragment_container, new McpToolsFragment())
+                .addToBackStack("mcp_tools")
+                .commit();
+    }
+
+    /** 进入该页且 MCP 已启用时，确保通知权限到位。 */
+    private void ensureNotificationPermission() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
+            return;
+        }
+        if (McpApprovalManager.canNotify(requireContext())) {
+            return;
+        }
+        if (notificationPermissionRequested) {
+            return;
+        }
+        notificationPermissionRequested = true;
+        notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS);
+    }
+
+    private void updateMcpToolsSummary() {
+        if (rowMcpTools == null || getContext() == null) {
+            return;
+        }
+        TextView subtitle = rowMcpTools.findViewById(R.id.tv_entry_subtitle);
+        if (subtitle == null) {
+            return;
+        }
+        int total = McpBuiltinTools.createRegistry(requireContext()).getTools().size();
+        int disabled = McpApprovalStore.getDisabledTools(requireContext()).size();
+        int confirm = McpApprovalStore.getRequiredTools(requireContext()).size();
+        StringBuilder text = new StringBuilder();
+        text.append(total - disabled).append('/').append(total).append(" 个工具启用");
+        if (confirm > 0) {
+            text.append(" · ").append(confirm).append(" 个需确认");
+        }
+        subtitle.setText(text);
     }
 
     private void setupScreenshotProtectionToggle(View root) {
