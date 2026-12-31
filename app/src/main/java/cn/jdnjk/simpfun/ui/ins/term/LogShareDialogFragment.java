@@ -63,6 +63,12 @@ public final class LogShareDialogFragment extends DialogFragment {
         adapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
         sites.setAdapter(adapter);
         sites.setSelection(model.site.ordinal());
+        if (values.length <= 1) {
+            // 仅剩单一站点时无需展示站点选择
+            View siteLabel = contentView.findViewById(R.id.log_share_site_label);
+            if (siteLabel != null) siteLabel.setVisibility(View.GONE);
+            sites.setVisibility(View.GONE);
+        }
         sites.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener() {
             @Override
             public void onItemSelected(AdapterView<?> parent, View view, int position, long id) {

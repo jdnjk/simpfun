@@ -28,10 +28,9 @@ public class LogSharePayloadTest {
     }
 
     @Test
-    public void siteLineLimitsDiffer() {
+    public void siteLineLimitIsApplied() {
         String text = "entry\n".repeat(30000);
         assertEquals(25000, LogSharePayload.prepare(text, LogShareApi.Site.MCLO_GS.maxLines).lines);
-        assertEquals(30000, LogSharePayload.prepare(text, LogShareApi.Site.LOGSHARE_CN.maxLines).lines);
     }
 
     @Test

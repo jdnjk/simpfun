@@ -696,36 +696,26 @@ public class ManageFragment extends Fragment {
         TextView tvTip = view.findViewById(R.id.tv_switch_line_tip);
         TextView tvColCurrent = view.findViewById(R.id.tv_col_current);
         TextView tvColTarget = view.findViewById(R.id.tv_col_target);
-        TextView tvCurrentLineName = view.findViewById(R.id.tv_current_line_name);
-        TextView tvTargetLineName = view.findViewById(R.id.tv_target_line_name);
         MaterialButton btnCancel = view.findViewById(R.id.btn_cancel_switch_line);
         MaterialButton btnConfirm = view.findViewById(R.id.btn_confirm_switch_line);
 
         tvTip.setText(String.format("您即将切换到 %s。", targetLine));
         tvColCurrent.setText("当前" + currentLine);
         tvColTarget.setText("目标" + targetLine);
-        tvCurrentLineName.setText(moreTraffic ? "普防单线为主，BGP辅助" : "三线高防BGP");
-        tvTargetLineName.setText(moreTraffic ? "三线高防BGP" : "普防单线为主，BGP辅助");
+        bindSwitchLineTable(view, moreTraffic);
 
+        TextView tvCurrentRemain = view.findViewById(R.id.tv_current_remain_traffic);
         TextView tvTargetRemain = view.findViewById(R.id.tv_target_remain_traffic);
         long remainBytes = traffic != null ? traffic.optLong("remain_bytes", -1) : -1;
+        // 普通(more_traffic=true) -> 精品：剩余 /3；精品 -> 普通：剩余 x3
+        String formula = moreTraffic ? "从普通切出后按 /3 计算" : "从精品切出后按 x3 计算";
         if (remainBytes >= 0) {
-            // 普通(more_traffic=true) -> 精品：剩余 /3；精品 -> 普通：剩余 *3
-            double converted = moreTraffic ? remainBytes / 3.0 : remainBytes * 3.0;
-            double gb = converted / 1024.0 / 1024.0 / 1024.0;
-            String valueText;
-            if (gb >= 5.0) {
-                double floored = Math.floor(gb * 100.0) / 100.0;
-                valueText = String.format(Locale.US, "%.2f GB", floored);
-            } else {
-                double mb = converted / 1024.0 / 1024.0;
-                double floored = Math.floor(mb * 100.0) / 100.0;
-                valueText = String.format(Locale.US, "%.2f MB", floored);
-            }
-            String formula = moreTraffic ? "从普通切出后按 /3 计算" : "从精品切出后按 x3 计算";
-            tvTargetRemain.setText(formula + "\n≈ " + valueText);
+            long converted = (long) (moreTraffic ? remainBytes / 3.0 : remainBytes * 3.0);
+            tvCurrentRemain.setText("当前\n≈ " + formatTrafficRemain(remainBytes));
+            tvTargetRemain.setText(formula + "\n≈ " + formatTrafficRemain(converted));
         } else {
-            tvTargetRemain.setText(moreTraffic ? "从普通切出后按 /3 计算" : "从精品切出后按 x3 计算");
+            tvCurrentRemain.setText("当前\n≈ --");
+            tvTargetRemain.setText(formula + "\n≈ --");
         }
 
         Dialog dialog = new Dialog(requireContext());
@@ -764,6 +754,38 @@ public class ManageFragment extends Fragment {
 
         dialog.setOnDismissListener(d -> handler.removeCallbacksAndMessages(null));
         dialog.show();
+    }
+
+    /**
+     * 填充切换线路对比表：按当前线路方向，把两列分别对应到普通/精品线路的文案。
+     * 普通线路（more_traffic=true）：普防单线为主，BGP辅助，流量 x3；
+     * 精品线路（more_traffic=false）：三线高防BGP，流量 x1（标准）。
+     */
+    private void bindSwitchLineTable(View view, boolean currentIsNormal) {
+        bindLineColumnPair(view, currentIsNormal, R.id.tv_current_line_name, R.id.tv_target_line_name,
+                "普防单线为主，BGP辅助", "三线高防BGP");
+        bindLineColumnPair(view, currentIsNormal, R.id.tv_current_stability, R.id.tv_target_stability,
+                "一般，可能出现长时间断线", "更稳定，尽力保证高可用");
+        bindLineColumnPair(view, currentIsNormal, R.id.tv_current_peak, R.id.tv_target_peak,
+                "不保证，可能出现严重卡顿", "更稳定");
+        bindLineColumnPair(view, currentIsNormal, R.id.tv_current_daily_traffic, R.id.tv_target_daily_traffic,
+                "x3", "x1（标准）");
+        bindLineColumnPair(view, currentIsNormal, R.id.tv_current_pack_traffic, R.id.tv_target_pack_traffic,
+                "x3", "x1（标准）");
+        bindLineColumnPair(view, currentIsNormal, R.id.tv_current_auto_traffic, R.id.tv_target_auto_traffic,
+                "x3", "x1（标准）");
+        bindLineColumnPair(view, currentIsNormal, R.id.tv_current_domain, R.id.tv_target_domain,
+                "不提供", "支持自定义");
+        bindLineColumnPair(view, currentIsNormal, R.id.tv_current_audience, R.id.tv_target_audience,
+                "大流量、预算有限，有技术能力", "求稳省心，对网络质量要求更高");
+    }
+
+    private void bindLineColumnPair(View view, boolean currentIsNormal, int currentId, int targetId,
+                                    String normalText, String premiumText) {
+        TextView current = view.findViewById(currentId);
+        TextView target = view.findViewById(targetId);
+        current.setText(currentIsNormal ? normalText : premiumText);
+        target.setText(currentIsNormal ? premiumText : normalText);
     }
 
     private void doSwitchTrafficLine() {

@@ -27,11 +27,13 @@ import cn.jdnjk.simpfun.R;
 public class AppearanceTerminalFragment extends Fragment {
 
     private static final String[] THEME_OPTIONS = {"跟随系统", "浅色", "深色"};
+    private static final String[] APP_ICON_OPTIONS = {"经典", "新春"};
     private static final String[] TERMINAL_COLOR_OPTIONS = {"跟随应用主题", "强制浅色", "强制深色"};
     private static final String CPU_LIMIT_SUBTITLE_NORMAL = "仅在新版服务器卡片中显示";
     private static final String CPU_LIMIT_SUBTITLE_DISABLED = "依赖新版服务器卡片，请先开启上一项";
 
     private ThemeManager themeManager;
+    private AppIconManager appIconManager;
     private TerminalThemeManager terminalThemeManager;
     private ServerCardStyleManager serverCardStyleManager;
     private OverviewDisplayManager overviewDisplayManager;
@@ -47,6 +49,7 @@ public class AppearanceTerminalFragment extends Fragment {
     public void onCreate(@Nullable Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         themeManager = ThemeManager.getInstance(requireContext());
+        appIconManager = new AppIconManager(requireContext());
         terminalThemeManager = TerminalThemeManager.getInstance(requireContext());
         serverCardStyleManager = new ServerCardStyleManager(requireContext());
         overviewDisplayManager = new OverviewDisplayManager(requireContext());
@@ -61,6 +64,7 @@ public class AppearanceTerminalFragment extends Fragment {
         View root = inflater.inflate(R.layout.fragment_appearance, container, false);
 
         setupThemeDropdown(root);
+        setupAppIconDropdown(root);
         setupTerminalColorDropdown(root);
         setupFontSizeSlider(root);
         setupLineLimitDropdown(root);
@@ -99,6 +103,19 @@ public class AppearanceTerminalFragment extends Fragment {
         // 选择后即时应用配色主题（AppCompatDelegate 触发全局重建）
         actv.setOnItemClickListener((parent, view, position, id) ->
                 themeManager.setThemeMode(position));
+    }
+
+    private void setupAppIconDropdown(View root) {
+        MaterialAutoCompleteTextView actv = root.findViewById(R.id.actv_app_icon);
+        actv.setSimpleItems(APP_ICON_OPTIONS);
+        actv.setText(APP_ICON_OPTIONS[appIconManager.getIcon()], false);
+        actv.setOnItemClickListener((parent, view, position, id) -> {
+            if (position == appIconManager.getIcon()) return;
+            appIconManager.setIcon(position);
+            Toast.makeText(requireContext(),
+                    "已切换桌面图标，部分桌面需稍等片刻或重新进入桌面后生效",
+                    Toast.LENGTH_SHORT).show();
+        });
     }
 
     private void setupTerminalColorDropdown(View root) {

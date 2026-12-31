@@ -4,12 +4,9 @@ import org.json.JSONArray;
 import org.json.JSONObject;
 import org.junit.Test;
 
-import java.io.ByteArrayInputStream;
-import java.nio.charset.StandardCharsets;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
-import java.util.zip.GZIPInputStream;
 
 import cn.jdnjk.simpfun.BuildConfig;
 import okhttp3.OkHttpClient;
@@ -38,21 +35,6 @@ public class LogShareApiTest {
         assertEquals("SimpfunAPP/" + BuildConfig.VERSION_NAME, json.getString("source"));
         assertFalse(json.has("sources"));
         assertEquals(1, json.getJSONArray("metadata").length());
-    }
-
-    @Test
-    public void logshareUsesV1PathAndGzipWithoutAdvertisingBrotli() throws Exception {
-        Request request = LogShareApi.createRequest(LogShareApi.Site.LOGSHARE_CN, LogSharePayload.prepare("日志内容", 50000), null);
-        assertEquals("https://api.logshare.cn/v1/log", request.url().toString());
-        assertEquals("gzip", request.header("Content-Encoding"));
-        assertNull(request.header("Accept-Encoding"));
-        Buffer buffer = new Buffer();
-        request.body().writeTo(buffer);
-        try (GZIPInputStream gzip = new GZIPInputStream(new ByteArrayInputStream(buffer.readByteArray()))) {
-            JSONObject json = new JSONObject(new String(gzip.readAllBytes(), StandardCharsets.UTF_8));
-            assertEquals("日志内容", json.getString("content"));
-            assertFalse(json.has("metadata"));
-        }
     }
 
     @Test
@@ -118,8 +100,8 @@ public class LogShareApiTest {
         OkHttpClient client = new OkHttpClient.Builder().addInterceptor(chain -> response(chain.request(), 200,
                 "{\"success\":true,\"deletedCount\":0,\"failed\":[\"abc123\"]}")).build();
         AwaitResult<Void> deletion = new AwaitResult<>();
-        new LogShareApi(client).delete(new LogShareApi.SharedLog(LogShareApi.Site.LOGSHARE_CN,
-                "abc123", "https://logshare.cn/abc123", "https://api.logshare.cn/v1/raw/abc123", "secret"), deletion);
+        new LogShareApi(client).delete(new LogShareApi.SharedLog(LogShareApi.Site.MCLO_GS,
+                "abc123", "https://mclo.gs/abc123", "https://api.mclo.gs/1/raw/abc123", "secret"), deletion);
         assertTrue(deletion.done.await(5, TimeUnit.SECONDS));
         assertNotNull(deletion.error);
     }

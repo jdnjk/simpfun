@@ -6,7 +6,11 @@ app/release/
 app/debug/
 /sign.properties
 /local.properties
-.qoder
+
+/.workbuddy/
+/.qoder/
+/.claude/
+
 /app/release.keystore
 /*.apk
 /.*.json

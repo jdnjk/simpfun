@@ -4,11 +4,9 @@ import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
 
-import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.util.concurrent.TimeUnit;
-import java.util.zip.GZIPOutputStream;
 
 import cn.jdnjk.simpfun.BuildConfig;
 import cn.jdnjk.simpfun.utils.UserAgentProvider;
@@ -24,19 +22,16 @@ import okhttp3.Response;
 /** 独立客户端：禁止日志拦截器记录日志正文/删除 Token，不携带简幻欢 Authorization。 */
 public final class LogShareApi {
     public enum Site {
-        MCLO_GS("api.mclo.gs", "https://api.mclo.gs/1/log", 25000, false),
-        LOGSHARE_CN("api.logshare.cn", "https://api.logshare.cn/v1/log", 50000, true);
+        MCLO_GS("api.mclo.gs", "https://api.mclo.gs/1/log", 25000);
 
         public final String displayName;
         public final int maxLines;
         final String endpoint;
-        final boolean gzip;
 
-        Site(String name, String endpoint, int maxLines, boolean gzip) {
+        Site(String name, String endpoint, int maxLines) {
             this.displayName = name;
             this.endpoint = endpoint;
             this.maxLines = maxLines;
-            this.gzip = gzip;
         }
     }
 
@@ -136,15 +131,6 @@ public final class LogShareApi {
         if (metadata != null && metadata.length() > 0) payload.put("metadata", metadata);
         byte[] bytes = payload.toString().getBytes(StandardCharsets.UTF_8);
         Request.Builder request = new Request.Builder().url(site.endpoint);
-        if (site.gzip) {
-            if (bytes.length > 20 * 1024 * 1024) throw new IOException("编码后的日志超过站点 20 MiB 请求上限");
-            ByteArrayOutputStream output = new ByteArrayOutputStream();
-            try (GZIPOutputStream gzip = new GZIPOutputStream(output)) {
-                gzip.write(bytes);
-            }
-            bytes = output.toByteArray();
-            request.header("Content-Encoding", "gzip");
-        }
         // 不声明 br：OkHttp 默认协商并透明解压 gzip，无需引入 Brotli 依赖。
         return request.post(RequestBody.create(MediaType.get("application/json; charset=utf-8"), bytes)).build();
     }

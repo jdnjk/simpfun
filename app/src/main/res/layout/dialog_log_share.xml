@@ -19,6 +19,7 @@
             android:orientation="vertical">
 
             <TextView
+                android:id="@+id/log_share_site_label"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:text="分享站点"

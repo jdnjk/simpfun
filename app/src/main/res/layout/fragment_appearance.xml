@@ -41,6 +41,23 @@
         </com.google.android.material.textfield.TextInputLayout>
 
         <com.google.android.material.textfield.TextInputLayout
+            android:id="@+id/dropdown_app_icon"
+            style="@style/Widget.Simpfun.TextInputLayout.Dropdown"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="12dp"
+            android:hint="应用图标"
+            app:startIconDrawable="@drawable/ic_palette">
+
+            <com.google.android.material.textfield.MaterialAutoCompleteTextView
+                android:id="@+id/actv_app_icon"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:inputType="none"
+                android:text="贺新春" />
+        </com.google.android.material.textfield.TextInputLayout>
+
+        <com.google.android.material.textfield.TextInputLayout
             android:id="@+id/dropdown_terminal_color"
             style="@style/Widget.Simpfun.TextInputLayout.Dropdown"
             android:layout_width="match_parent"
