@@ -240,7 +240,7 @@
                         android:id="@+id/editTextRegisterInvite"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:hint="邀请码（选填，纯数字）"
+                        android:hint="邀请码（选填，不少于 7 位数字）"
                         android:inputType="number" />
                 </com.google.android.material.textfield.TextInputLayout>
 
@@ -249,7 +249,7 @@
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="8dp"
-                    android:text="邀请码为选填项"
+                    android:text="邀请码为选填项，填写时需为不少于 7 位的纯数字"
                     android:textColor="?attr/colorOnSurfaceVariant"
                     android:textSize="12sp" />
             </LinearLayout>

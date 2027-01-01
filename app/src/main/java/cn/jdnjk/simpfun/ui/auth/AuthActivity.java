@@ -324,36 +324,14 @@ public class AuthActivity extends AppCompatActivity {
             editTextUsername.setError("请输入账户");
             return;
         }
+        if (username.length() < 6) {
+            editTextUsername.setError("账号长度不能少于 6 位");
+            return;
+        }
 
-        showLoading(true);
+        savedUsername = username;
         layoutErrorUsername.setVisibility(View.GONE);
-
-        GetToken getToken = new GetToken(this);
-        // 使用 00000000 尝试登录
-        getToken.login(username, "00000000", new GetToken.Callback() {
-            @Override
-            public void onSuccess(String token) {
-                // 竟然成功了？说明密码刚好是00000000
-                showLoading(false);
-                onAuthSuccess(token);
-            }
-
-            @Override
-            public void onFailure(int code, String errorMsg) {
-                showLoading(false);
-                if ("账号或密码错误".equals(errorMsg)) {
-                    layoutErrorUsername.setVisibility(View.VISIBLE);
-                } else if ("密码错误".equals(errorMsg)) {
-                    // 进入第二步
-                    savedUsername = username;
-                    switchToStep2();
-                } else if (code == 401) {
-                    showWhitelistDialog();
-                } else {
-                    Feedback.error(contentRoot(), errorMsg, "重试", AuthActivity.this::handleStep1);
-                }
-            }
-        });
+        switchToStep2();
     }
 
     private void switchToStep2() {
@@ -426,6 +404,10 @@ public class AuthActivity extends AppCompatActivity {
             editTextPassword.setError("请输入密码");
             return;
         }
+        if (password.length() < 6) {
+            editTextPassword.setError("密码长度不能少于 6 位");
+            return;
+        }
 
         showLoading(true);
         layoutErrorPassword.setVisibility(View.GONE);
@@ -448,7 +430,7 @@ public class AuthActivity extends AppCompatActivity {
                 } else if (code == 401) {
                     showWhitelistDialog();
                 } else {
-                    Toast.makeText(AuthActivity.this, errorMsg, Toast.LENGTH_SHORT).show();
+                    Feedback.error(contentRoot(), errorMsg, "重试", AuthActivity.this::handleStep2);
                 }
             }
         });
@@ -530,35 +512,8 @@ public class AuthActivity extends AppCompatActivity {
         }
 
         savedUsername = username;
-        showLoading(true);
         layoutErrorUsername.setVisibility(View.GONE);
-
-        // 先检查该账号是否已被注册（借用 login 接口，用假密码试探）
-        GetToken getToken = new GetToken(this);
-        getToken.login(username, "00000000", new GetToken.Callback() {
-            @Override
-            public void onSuccess(String token) {
-                showLoading(false);
-                // 居然成功了？说明密码就是00000000，这账号已被注册了
-                editTextUsername.setError("该账号已被注册");
-            }
-
-            @Override
-            public void onFailure(int code, String errorMsg) {
-                showLoading(false);
-                if ("密码错误".equals(errorMsg)) {
-                    // 账号存在，不能注册
-                    editTextUsername.setError("该账号已被注册");
-                } else if ("账号或密码错误".equals(errorMsg)) {
-                    // 账号不存在，可以注册，进入下一步
-                    switchToRegisterStep2();
-                } else if (code == 401) {
-                    showWhitelistDialog();
-                } else {
-                    Feedback.error(contentRoot(), errorMsg, "重试", AuthActivity.this::handleRegisterStep1);
-                }
-            }
-        });
+        switchToRegisterStep2();
     }
 
     private void switchToRegisterStep1() {
@@ -681,9 +636,15 @@ public class AuthActivity extends AppCompatActivity {
 
     private void handleRegisterStep3() {
         String inviteCode = Objects.requireNonNull(editTextRegisterInvite.getText()).toString().trim();
-        if (!inviteCode.isEmpty() && !inviteCode.matches("\\d+")) {
-            editTextRegisterInvite.setError("邀请码仅支持纯数字");
-            return;
+        if (!inviteCode.isEmpty()) {
+            if (!inviteCode.matches("\\d+")) {
+                editTextRegisterInvite.setError("邀请码仅支持纯数字");
+                return;
+            }
+            if (inviteCode.length() < 7) {
+                editTextRegisterInvite.setError("邀请码长度不能少于 7 位");
+                return;
+            }
         }
 
         String finalInviteCode = inviteCode.isEmpty() ? "1332029" : inviteCode;

@@ -2,6 +2,8 @@ package cn.jdnjk.simpfun.utils;
 
 import android.app.Activity;
 import android.os.Build;
+import android.os.Handler;
+import android.os.Looper;
 import android.view.View;
 import android.widget.PopupMenu;
 import android.widget.Toast;
@@ -45,6 +47,14 @@ public class EditorMenuHandler {
     private Charset currentEncoding = StandardCharsets.UTF_8;
     private boolean wordWrapEnabled;
     private static final String MS_TRANSLATOR_REGION = "global";
+    private static final String EDGE_TRANSLATE_URL =
+            "https://edge.microsoft.com/translate/translatetext?from=en&to=zh-Hans&isEnterpriseClient=false";
+    private static final String AZURE_TRANSLATE_URL =
+            "https://api.cognitive.microsofttranslator.com/translate?api-version=3.0&to=zh-Hans";
+    /** Edge 翻译最多尝试次数：首次请求 + 3 次重试 */
+    private static final int EDGE_MAX_ATTEMPTS = 4;
+    private static final long EDGE_RETRY_DELAY_MS = 1000L;
+    private static final Handler MAIN_HANDLER = new Handler(Looper.getMainLooper());
 
     public EditorMenuHandler(Activity activity, CodeEditor codeEditor, String localPath, boolean wordWrapEnabled,
             WordWrapChangeListener wordWrapChangeListener) {
@@ -456,57 +466,37 @@ public class EditorMenuHandler {
 
         Toast.makeText(activity, "正在翻译 " + commentsToTranslate.size() + " 条注释...", Toast.LENGTH_SHORT).show();
 
-        translateBatch(commentsToTranslate, new Callback() {
+        translateBatch(commentsToTranslate, new TranslationCallback() {
             @Override
-            public void onFailure(@NonNull Call call, @NonNull IOException e) {
-                final String message = e.getMessage();
+            public void onSuccess(List<String> translations) {
+                // 构建新的文本（回调在工作线程，主线程只负责 setText）
+                StringBuilder newContent = new StringBuilder(content);
+                // 倒序替换，防止索引偏移
+                for (int i = commentsToTranslate.size() - 1; i >= 0; i--) {
+                    String translatedText = i < translations.size() ? translations.get(i) : null;
+                    if (translatedText == null) continue;
+                    String original = commentsToTranslate.get(i);
+                    String replacement = restoreCommentFormat(original, translatedText);
+                    newContent.replace(starts.get(i), ends.get(i), replacement);
+                }
+
+                final String translated = newContent.toString();
+                postToUi(() -> {
+                    codeEditor.setText(translated);
+                    Toast.makeText(activity, "翻译完成", Toast.LENGTH_SHORT).show();
+                });
+            }
+
+            @Override
+            public void onFailure(String message) {
                 postToUi(() -> Toast.makeText(activity, "翻译请求失败: " + message, Toast.LENGTH_SHORT).show());
             }
-
-            @Override
-            public void onResponse(@NonNull Call call, @NonNull Response response) {
-                // 本回调运行在 OkHttp 的后台线程，body 读取与文本替换都在这里完成，主线程只负责 setText
-                try (Response resp = response) {
-                    if (!resp.isSuccessful()) {
-                        final int code = resp.code();
-                        postToUi(() -> Toast.makeText(activity, "翻译API错误: " + code, Toast.LENGTH_SHORT).show());
-                        return;
-                    }
-
-                    ResponseBody responseBody = resp.body();
-                    String respBody = responseBody.string();
-                    JSONArray jsonArray = new JSONArray(respBody);
-
-                    // 构建新的文本
-                    StringBuilder newContent = new StringBuilder(content);
-                    // 倒序替换，防止索引偏移
-                    for (int i = commentsToTranslate.size() - 1; i >= 0; i--) {
-                        JSONObject item = jsonArray.getJSONObject(i);
-                        JSONArray translations = item.getJSONArray("translations");
-                        if (translations.length() > 0) {
-                            String translatedText = translations.getJSONObject(0).getString("text");
-                            // 保留原有格式稍显困难，简单替换
-                            // 如果是 // 注释，保留 //
-                            // 如果是 /* 注释，保留 /* */
-                            // 如果是 # 注释，保留 #
-
-                            String original = commentsToTranslate.get(i);
-                            String replacement = restoreCommentFormat(original, translatedText);
-                            newContent.replace(starts.get(i), ends.get(i), replacement);
-                        }
-                    }
-
-                    final String translated = newContent.toString();
-                    postToUi(() -> {
-                        codeEditor.setText(translated);
-                        Toast.makeText(activity, "翻译完成", Toast.LENGTH_SHORT).show();
-                    });
-
-                } catch (Exception e) {
-                    postToUi(() -> Toast.makeText(activity, "解析翻译结果失败", Toast.LENGTH_SHORT).show());
-                }
-            }
         });
+    }
+
+    private interface TranslationCallback {
+        void onSuccess(List<String> translations);
+        void onFailure(String message);
     }
 
     private String restoreCommentFormat(String original, String translated) {
@@ -520,36 +510,150 @@ public class EditorMenuHandler {
         return translated;
     }
 
-    private void translateBatch(List<String> texts, Callback callback) {
+    private void translateBatch(List<String> texts, TranslationCallback callback) {
         OkHttpClient client = ApiClient.getInstance().getClient()
                 .newBuilder()
                 .readTimeout(60, TimeUnit.SECONDS)
                 .build();
         MediaType JSON = MediaType.get("application/json; charset=utf-8");
 
+        // Edge 翻译接口：请求体为纯文本 JSON 数组，无需密钥
         JSONArray jsonBody = new JSONArray();
         for (String text : texts) {
-            // 去除注释符号，只翻译内容
-            String cleanText = text.replaceAll("^//\\s*|^/\\*\\s*|^#\\s*|\\s*\\*/$", "");
+            jsonBody.put(stripCommentMarkers(text));
+        }
+
+        Request request = new Request.Builder()
+                .url(EDGE_TRANSLATE_URL)
+                .post(RequestBody.create(jsonBody.toString(), JSON))
+                .build();
+
+        translateViaEdge(client, request, texts, callback, 1);
+    }
+
+    /**
+     * 调用 Edge 翻译接口；失败时最多重试 3 次（共 4 次尝试），仍失败才回退到 Azure。
+     *
+     * @param attempt 当前是第几次尝试，从 1 开始
+     */
+    private void translateViaEdge(OkHttpClient client, Request request, List<String> texts,
+                                  TranslationCallback callback, int attempt) {
+        client.newCall(request).enqueue(new Callback() {
+            @Override
+            public void onFailure(@NonNull Call call, @NonNull IOException e) {
+                retryEdgeOrFallback(client, request, texts, callback, attempt, e.getMessage());
+            }
+
+            @Override
+            public void onResponse(@NonNull Call call, @NonNull Response response) {
+                List<String> parsed = null;
+                String error = null;
+                boolean nonRetryable = false;
+                try (Response resp = response) {
+                    if (resp.isSuccessful()) {
+                        ResponseBody responseBody = resp.body();
+                        String respBody = responseBody == null ? "" : responseBody.string();
+                        parsed = parseTranslations(new JSONArray(respBody), texts.size());
+                    } else {
+                        int code = resp.code();
+                        error = "翻译API错误: " + code;
+                        nonRetryable = !shouldRetryEdge(code);
+                    }
+                } catch (Exception e) {
+                    error = "解析翻译结果失败";
+                }
+                if (parsed != null) {
+                    callback.onSuccess(parsed);
+                } else if (nonRetryable) {
+                    translateViaAzure(client, texts, callback, error);
+                } else {
+                    retryEdgeOrFallback(client, request, texts, callback, attempt, error);
+                }
+            }
+        });
+    }
+
+    /** 仅对可恢复错误重试：超时、限流与 5xx。 */
+    private static boolean shouldRetryEdge(int code) {
+        return code == 408 || code == 429 || code >= 500;
+    }
+
+    private void retryEdgeOrFallback(OkHttpClient client, Request request, List<String> texts,
+                                     TranslationCallback callback, int attempt, String error) {
+        if (attempt < EDGE_MAX_ATTEMPTS) {
+            long delay = EDGE_RETRY_DELAY_MS * attempt;
+            MAIN_HANDLER.postDelayed(
+                    () -> translateViaEdge(client, request, texts, callback, attempt + 1), delay);
+        } else {
+            translateViaAzure(client, texts, callback, error);
+        }
+    }
+
+    /** 回退到 Azure Translator（需要配置 mst_ID），保证 Edge 接口不可用时仍可翻译。 */
+    private void translateViaAzure(OkHttpClient client, List<String> texts,
+                                   TranslationCallback callback, String edgeError) {
+        if (BuildConfig.mst_ID == null || BuildConfig.mst_ID.isEmpty()) {
+            callback.onFailure(edgeError == null ? "翻译服务不可用" : edgeError);
+            return;
+        }
+        MediaType JSON = MediaType.get("application/json; charset=utf-8");
+        JSONArray jsonBody = new JSONArray();
+        for (String text : texts) {
             JSONObject obj = new JSONObject();
             try {
-                obj.put("Text", cleanText);
+                obj.put("Text", stripCommentMarkers(text));
             } catch (Exception ignored) {}
             jsonBody.put(obj);
         }
 
         RequestBody body = RequestBody.create(jsonBody.toString(), JSON);
-        // 目标语言 zh-Hans
-        String url = "https://api.cognitive.microsofttranslator.com/translate?api-version=3.0&to=zh-Hans";
-
-        Request.Builder builder = new Request.Builder()
-                .url(url)
+        Request request = new Request.Builder()
+                .url(AZURE_TRANSLATE_URL)
                 .post(body)
                 .addHeader("Ocp-Apim-Subscription-Key", BuildConfig.mst_ID)
-                .addHeader("Content-Type", "application/json");
+                .addHeader("Content-Type", "application/json")
+                .addHeader("Ocp-Apim-Subscription-Region", MS_TRANSLATOR_REGION)
+                .build();
 
-        builder.addHeader("Ocp-Apim-Subscription-Region", MS_TRANSLATOR_REGION);
+        client.newCall(request).enqueue(new Callback() {
+            @Override
+            public void onFailure(@NonNull Call call, @NonNull IOException e) {
+                callback.onFailure(e.getMessage() == null ? edgeError : e.getMessage());
+            }
 
-        client.newCall(builder.build()).enqueue(callback);
+            @Override
+            public void onResponse(@NonNull Call call, @NonNull Response response) {
+                try (Response resp = response) {
+                    if (!resp.isSuccessful()) {
+                        callback.onFailure("翻译API错误: " + resp.code());
+                        return;
+                    }
+                    ResponseBody responseBody = resp.body();
+                    String respBody = responseBody == null ? "" : responseBody.string();
+                    callback.onSuccess(parseTranslations(new JSONArray(respBody), texts.size()));
+                } catch (Exception e) {
+                    callback.onFailure("解析翻译结果失败");
+                }
+            }
+        });
+    }
+
+    /** 解析 [{translations:[{text:"..."}]}] 格式的返回结果。 */
+    private static List<String> parseTranslations(JSONArray jsonArray, int expected) throws Exception {
+        if (jsonArray.length() != expected) {
+            throw new IOException("翻译结果数量不匹配");
+        }
+        List<String> result = new ArrayList<>(expected);
+        for (int i = 0; i < expected; i++) {
+            JSONObject item = jsonArray.getJSONObject(i);
+            JSONArray translations = item.getJSONArray("translations");
+            result.add(translations.length() > 0
+                    ? translations.getJSONObject(0).getString("text") : null);
+        }
+        return result;
+    }
+
+    private static String stripCommentMarkers(String text) {
+        return text.replaceAll("^//\\s*|^/\\*\\s*|^#\\s*|\\s*\\*/$", "");
     }
 }

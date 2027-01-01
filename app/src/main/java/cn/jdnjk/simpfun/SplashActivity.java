@@ -1,9 +1,11 @@
 package cn.jdnjk.simpfun;
 
 import android.annotation.SuppressLint;
+import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
+import android.content.pm.PackageManager;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
@@ -46,6 +48,7 @@ public class SplashActivity extends AppCompatActivity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        ensureDefaultLauncherIcon();
         migrateLegacySettingPreferences();
         ThemeUtils.applySavedTheme(this);
         setContentView(R.layout.activity_splash);
@@ -84,6 +87,24 @@ public class SplashActivity extends AppCompatActivity {
             if (deepLinkDeviceId != -1) auth.putExtra(EXTRA_DEEP_SERVER_ID, deepLinkDeviceId);
             startActivity(auth);
             finish();
+        }
+    }
+
+    /**
+     * 旧版本切换过图标时可能把默认图标别名显式禁用，这里在启动时恢复，
+     * 避免升级后桌面没有启动图标。
+     */
+    private void ensureDefaultLauncherIcon() {
+        try {
+            PackageManager pm = getPackageManager();
+            ComponentName defaultAlias = new ComponentName(this, "cn.jdnjk.simpfun.SplashActivityDefault");
+            if (pm.getComponentEnabledSetting(defaultAlias) == PackageManager.COMPONENT_ENABLED_STATE_DISABLED) {
+                pm.setComponentEnabledSetting(defaultAlias,
+                        PackageManager.COMPONENT_ENABLED_STATE_ENABLED,
+                        PackageManager.DONT_KILL_APP);
+            }
+        } catch (Exception e) {
+            Log.w("SplashActivity", "Failed to ensure default launcher icon", e);
         }
     }
 

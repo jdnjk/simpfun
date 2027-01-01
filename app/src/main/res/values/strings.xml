@@ -1,11 +1,5 @@
 <resources>
     <string name="app_name">简幻欢</string>
-    <string name="app_name_hxc">贺新春</string>
-    <string name="navigation_drawer_open">Open navigation drawer</string>
-    <string name="navigation_drawer_close">Close navigation drawer</string>
-    <string name="nav_header_title">Android Studio</string>
-    <string name="nav_header_subtitle">android.studio@android.com</string>
-    <string name="nav_header_desc">Navigation header</string>
     <string name="action_settings">设置</string>
 
     <!-- File list related strings -->
@@ -108,7 +102,7 @@
     <string name="file_action_rename">重命名</string>
     <string name="file_action_delete">删除</string>
     <string name="file_action_copy">创建副本</string>
-    <string name="file_action_move">移动到...</string>
+    <string name="file_action_move">移动到</string>
     <string name="file_action_archive">压缩</string>
     <string name="file_action_unarchive">解压</string>
     <string name="file_action_toolbox_fix">修复权限和编码</string>
