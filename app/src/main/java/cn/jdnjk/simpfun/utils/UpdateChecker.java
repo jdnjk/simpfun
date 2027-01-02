@@ -25,6 +25,8 @@ import java.util.concurrent.TimeUnit;
 
 import cn.jdnjk.simpfun.BuildConfig;
 import cn.jdnjk.simpfun.download.UpdateDownloadService;
+import cn.jdnjk.simpfun.eula.EulaConsentManager;
+import cn.jdnjk.simpfun.eula.ThirdPartySdk;
 import okhttp3.OkHttpClient;
 import okhttp3.Request;
 import okhttp3.Response;
@@ -117,12 +119,12 @@ public final class UpdateChecker {
     /**
      * 后台静默获取最新版本信息（不弹任何 UI），供设置页红点等场景使用。
      */
-    public static void fetchLatestUpdate(UpdateCallback callback) {
+    public static void fetchLatestUpdate(Context context, UpdateCallback callback) {
         new Thread(() -> {
             UpdateInfo info = null;
             try {
                 // 静默拉取最新策略：强制走网络请求（文档方式一），保证红点信息实时
-                info = checkShiply(true);
+                info = checkShiply(context, true);
                 if (info == null) {
                     info = checkGithub();
                 }
@@ -146,7 +148,7 @@ public final class UpdateChecker {
         new Thread(() -> {
             try {
                 // 优先尝试腾讯云 API
-                UpdateInfo info = checkShiply(userManual);
+                UpdateInfo info = checkShiply(activity.getApplicationContext(), userManual);
                 if (info == null) {
                     // 备用：GitHub Releases
                     info = checkGithub();
@@ -188,7 +190,11 @@ public final class UpdateChecker {
      * @param userManual true：手动点击「检测升级」，强制发起网络请求并忽略免打扰期；
      *                   false：首启自动检查场景，SDK 优先返回缓存策略（缓存时长默认1天）
      */
-    private static UpdateInfo checkShiply(boolean userManual) {
+    private static UpdateInfo checkShiply(Context context, boolean userManual) {
+        if (context == null || !EulaConsentManager.isSdkEnabled(context, ThirdPartySdk.SHIPLY)) {
+            Log.i(TAG, "Shiply SDK 未启用，跳过 SDK 检查");
+            return null;
+        }
         CountDownLatch latch = new CountDownLatch(1);
         UpdateInfo[] result = {null};
 

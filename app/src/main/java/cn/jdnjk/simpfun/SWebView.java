@@ -16,6 +16,8 @@ import androidx.activity.OnBackPressedCallback;
 import androidx.appcompat.app.AlertDialog;
 import androidx.appcompat.app.AppCompatActivity;
 
+import cn.jdnjk.simpfun.eula.EulaConsentManager;
+import cn.jdnjk.simpfun.eula.ThirdPartySdk;
 import cn.jdnjk.simpfun.utils.ThemeUtils;
 import cn.jdnjk.simpfun.utils.UserAgentProvider;
 
@@ -180,7 +182,8 @@ public class SWebView extends AppCompatActivity {
 
             Uri uri = Uri.parse(url);
             String scheme = uri.getScheme();
-            if ("http".equalsIgnoreCase(scheme) || "https".equalsIgnoreCase(scheme)) {
+            if (("http".equalsIgnoreCase(scheme) || "https".equalsIgnoreCase(scheme))
+                    && EulaConsentManager.isSdkEnabled(SWebView.this, ThirdPartySdk.ALIPAY)) {
                 final PayTask task = new PayTask(SWebView.this);
                 boolean isIntercepted = task.payInterceptorWithUrl(url, true, result -> {
                     final String returnUrl = result != null ? result.getReturnUrl() : null;
@@ -193,6 +196,9 @@ public class SWebView extends AppCompatActivity {
                     setAuthCookieForUrl(url);
                     view.loadUrl(url);
                 }
+            } else if ("http".equalsIgnoreCase(scheme) || "https".equalsIgnoreCase(scheme)) {
+                setAuthCookieForUrl(url);
+                view.loadUrl(url);
             } else {
                 try {
                     Intent intent = new Intent(Intent.ACTION_VIEW, uri);

@@ -90,7 +90,7 @@ public class AboutFragment extends Fragment {
         if (getActivity() != null) {
             UpdateChecker.checkUpdate(getActivity());
         }
-        UpdateChecker.fetchLatestUpdate(info -> {
+        UpdateChecker.fetchLatestUpdate(requireContext(), info -> {
             if (!isAdded() || getView() == null) return;
             setUpdateDotVisible(info != null && info.isNewerThanCurrent());
         });

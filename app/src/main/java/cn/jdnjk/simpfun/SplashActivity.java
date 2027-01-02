@@ -13,6 +13,8 @@ import android.util.Log;
 import androidx.appcompat.app.AlertDialog;
 import androidx.appcompat.app.AppCompatActivity;
 import cn.jdnjk.simpfun.api.UserApi;
+import cn.jdnjk.simpfun.eula.EulaConsentManager;
+import cn.jdnjk.simpfun.eula.ThirdPartySdk;
 import cn.jdnjk.simpfun.ui.auth.AuthActivity;
 import cn.jdnjk.simpfun.utils.ThemeUtils;
 import com.tencent.bugly.crashreport.CrashReport;
@@ -67,10 +69,7 @@ public class SplashActivity extends AppCompatActivity {
             new UserApi(this).UserInfo(token, new UserApi.AuthCallback() {
                 @Override
                 public void onSuccess() {
-                    boolean buglyEnabled = spDebug.getBoolean(KEY_BUGLY_ENABLED, true);
-                    if (buglyEnabled) {
-                        initBugly();
-                    }
+                    initThirdPartySdks(spDebug);
                     navigateAfterAuth();
                 }
 
@@ -215,7 +214,26 @@ public class SplashActivity extends AppCompatActivity {
         finish();
     }
 
-    private void initBugly() {
+    /** 按用户授权结果初始化第三方 SDK：Bugly 崩溃上报、Shiply 更新。 */
+    private void initThirdPartySdks(SharedPreferences spDebug) {
+        boolean buglyEnabled = spDebug.getBoolean(KEY_BUGLY_ENABLED, true)
+                && EulaConsentManager.isSdkEnabled(this, ThirdPartySdk.BUGLY);
+        boolean shiplyEnabled = EulaConsentManager.isSdkEnabled(this, ThirdPartySdk.SHIPLY);
+
+        SharedPreferences sp = getSharedPreferences("user_info", MODE_PRIVATE);
+        String username = sp.getString("username", null);
+        String uid = String.valueOf(sp.getInt("uid", -1));
+        String qq = String.valueOf(sp.getLong("qq", -1L));
+
+        if (buglyEnabled) {
+            initBugly(username, uid, qq);
+        }
+        if (shiplyEnabled) {
+            initShiply(username, uid);
+        }
+    }
+
+    private void initBugly(String username, String uid, String qq) {
         String deviceInfo = android.os.Build.BRAND + ":" +
                 android.os.Build.MODEL + ":" +
                 android.os.Build.VERSION.RELEASE;
@@ -223,12 +241,12 @@ public class SplashActivity extends AppCompatActivity {
         strategy.setDeviceModel(deviceInfo);
         strategy.setAppVersion(VERSION_NAME + "." + VERSION_CODE);
         CrashReport.initCrashReport(getApplicationContext(), BUGLY_ID, DEBUG, strategy);
-        SharedPreferences sp = getSharedPreferences("user_info", MODE_PRIVATE);
-        String username = sp.getString("username", null);
-        String uid = String.valueOf(sp.getInt("uid",-1));
-        String qq = String.valueOf(sp.getLong("qq", -1L));
-        CrashReport.setUserId(username + "/" + uid);
+        CrashReport.setUserId(username + "/" + uid + "/" + qq);
+    }
 
+    private void initShiply(String username, String uid) {
+        SharedPreferences sp = getSharedPreferences("user_info", MODE_PRIVATE);
+        String qq = String.valueOf(sp.getLong("qq", -1L));
         Map<String, String> map = new HashMap<>();
         map.put("UID", uid);
         map.put("QQ", qq);

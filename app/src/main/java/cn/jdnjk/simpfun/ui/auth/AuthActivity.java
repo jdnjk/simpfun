@@ -34,6 +34,8 @@ import cn.jdnjk.simpfun.api.GetToken;
 import cn.jdnjk.simpfun.api.UserApi;
 import cn.jdnjk.simpfun.ServerManages;
 import cn.jdnjk.simpfun.SplashActivity;
+import cn.jdnjk.simpfun.eula.EulaConsentDialog;
+import cn.jdnjk.simpfun.eula.EulaConsentManager;
 import cn.jdnjk.simpfun.utils.ThemeUtils;
 
 import java.util.Objects;
@@ -76,7 +78,6 @@ public class AuthActivity extends AppCompatActivity {
         initViews();
         setupClickListeners();
         setupBackNavigation();
-        //setupAgreement();
 
         // 读取深链待跳转数据
         pendingServerId = getIntent().getIntExtra(SplashActivity.EXTRA_DEEP_SERVER_ID, -1);
@@ -139,7 +140,7 @@ public class AuthActivity extends AppCompatActivity {
                 }
             } else {
                 if (currentStep == 1) {
-                    handleStep1();
+                    ensureEulaThen(this::handleStep1);
                 } else {
                     handleStep2();
                 }
@@ -155,13 +156,9 @@ public class AuthActivity extends AppCompatActivity {
             editTextPassword.setSelection(editTextPassword.length());
         });
 
-        textRegisterLink.setOnClickListener(v -> {
-            enterRegisterMode();
-        });
+        textRegisterLink.setOnClickListener(v -> ensureEulaThen(this::enterRegisterMode));
 
-        textRegisterNow.setOnClickListener(v -> {
-            enterRegisterMode();
-        });
+        textRegisterNow.setOnClickListener(v -> ensureEulaThen(this::enterRegisterMode));
 
         textForgotUsername.setOnClickListener(v -> {
             activeDialog = new MaterialAlertDialogBuilder(this)
@@ -219,7 +216,7 @@ public class AuthActivity extends AppCompatActivity {
                         Toast.makeText(this, "Token 不能为空", Toast.LENGTH_SHORT).show();
                         return;
                     }
-                    authenticateWithToken(token);
+                    ensureEulaThen(() -> authenticateWithToken(token));
                 })
                 .setNegativeButton("取消", null)
                 .create();
@@ -334,6 +331,15 @@ public class AuthActivity extends AppCompatActivity {
         switchToStep2();
     }
 
+    /** 尚未同意协议与选择 SDK 时，先弹出协议授权流程，完成后继续原操作。 */
+    private void ensureEulaThen(Runnable action) {
+        if (EulaConsentManager.hasAccepted(this)) {
+            action.run();
+        } else {
+            EulaConsentDialog.show(this, action::run);
+        }
+    }
+
     private void switchToStep2() {
         if (currentStep == 2) return;
 
@@ -409,30 +415,32 @@ public class AuthActivity extends AppCompatActivity {
             return;
         }
 
-        showLoading(true);
-        layoutErrorPassword.setVisibility(View.GONE);
+        ensureEulaThen(() -> {
+            showLoading(true);
+            layoutErrorPassword.setVisibility(View.GONE);
 
-        GetToken getToken = new GetToken(this);
-        getToken.login(savedUsername, password, new GetToken.Callback() {
-            @Override
-            public void onSuccess(String token) {
-                if (!isAlive()) return;
-                showLoading(false);
-                onAuthSuccess(token);
-            }
-
-            @Override
-            public void onFailure(int code, String errorMsg) {
-                if (!isAlive()) return;
-                showLoading(false);
-                if ("密码错误".equals(errorMsg) || "账号或密码错误".equals(errorMsg)) {
-                    layoutErrorPassword.setVisibility(View.VISIBLE);
-                } else if (code == 401) {
-                    showWhitelistDialog();
-                } else {
-                    Feedback.error(contentRoot(), errorMsg, "重试", AuthActivity.this::handleStep2);
+            GetToken getToken = new GetToken(this);
+            getToken.login(savedUsername, password, new GetToken.Callback() {
+                @Override
+                public void onSuccess(String token) {
+                    if (!isAlive()) return;
+                    showLoading(false);
+                    onAuthSuccess(token);
                 }
-            }
+
+                @Override
+                public void onFailure(int code, String errorMsg) {
+                    if (!isAlive()) return;
+                    showLoading(false);
+                    if ("密码错误".equals(errorMsg) || "账号或密码错误".equals(errorMsg)) {
+                        layoutErrorPassword.setVisibility(View.VISIBLE);
+                    } else if (code == 401) {
+                        showWhitelistDialog();
+                    } else {
+                        Feedback.error(contentRoot(), errorMsg, "重试", AuthActivity.this::handleStep2);
+                    }
+                }
+            });
         });
     }
 

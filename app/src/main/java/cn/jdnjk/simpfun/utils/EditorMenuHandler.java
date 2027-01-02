@@ -11,6 +11,8 @@ import android.widget.Toast;
 import cn.jdnjk.simpfun.BuildConfig;
 import cn.jdnjk.simpfun.R;
 import cn.jdnjk.simpfun.api.ApiClient;
+import cn.jdnjk.simpfun.eula.EulaConsentManager;
+import cn.jdnjk.simpfun.eula.ThirdPartySdk;
 import com.google.android.material.dialog.MaterialAlertDialogBuilder;
 
 import java.io.ByteArrayOutputStream;
@@ -592,6 +594,10 @@ public class EditorMenuHandler {
     /** 回退到 Azure Translator（需要配置 mst_ID），保证 Edge 接口不可用时仍可翻译。 */
     private void translateViaAzure(OkHttpClient client, List<String> texts,
                                    TranslationCallback callback, String edgeError) {
+        if (!EulaConsentManager.isSdkEnabled(activity, ThirdPartySdk.AZURE_TRANSLATOR)) {
+            callback.onFailure(edgeError == null ? "翻译服务不可用" : edgeError);
+            return;
+        }
         if (BuildConfig.mst_ID == null || BuildConfig.mst_ID.isEmpty()) {
             callback.onFailure(edgeError == null ? "翻译服务不可用" : edgeError);
             return;

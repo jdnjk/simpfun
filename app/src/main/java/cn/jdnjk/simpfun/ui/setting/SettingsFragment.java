@@ -119,7 +119,7 @@ public class SettingsFragment extends Fragment {
     }
 
     private void refreshUpdateDot() {
-        UpdateChecker.fetchLatestUpdate(info -> {
+        UpdateChecker.fetchLatestUpdate(requireContext(), info -> {
             if (!isAdded() || info == null || getView() == null) return;
             setUpdateDotVisible(info.isNewerThanCurrent());
         });

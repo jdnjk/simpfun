@@ -31,6 +31,8 @@ import java.util.List;
 import cn.jdnjk.simpfun.R;
 import cn.jdnjk.simpfun.api.PayApi;
 import cn.jdnjk.simpfun.databinding.DialogRechargeNoticeBinding;
+import cn.jdnjk.simpfun.eula.EulaConsentManager;
+import cn.jdnjk.simpfun.eula.ThirdPartySdk;
 import cn.jdnjk.simpfun.model.RechargeMeta;
 import cn.jdnjk.simpfun.utils.ClipboardUtils;
 
@@ -74,9 +76,14 @@ public abstract class BaseRechargeFragment extends Fragment implements RechargeH
     /** 把可用渠道填进 ExposedDropdownMenu；全部不可用时置灰。 */
     protected void setupChannelDropdown(TextInputLayout layout, MaterialAutoCompleteTextView spinner) {
         enabledChannels.clear();
+        Context context = getContext();
+        boolean alipayEnabled = context == null
+                || EulaConsentManager.isSdkEnabled(context, ThirdPartySdk.ALIPAY);
         if (meta != null) {
             for (RechargeMeta.PayChannel channel : meta.channels) {
-                if (channel.enabled) enabledChannels.add(channel);
+                if (!channel.enabled) continue;
+                if (!alipayEnabled && isAlipayChannel(channel)) continue;
+                enabledChannels.add(channel);
             }
         }
         if (enabledChannels.isEmpty()) {
@@ -108,6 +115,13 @@ public abstract class BaseRechargeFragment extends Fragment implements RechargeH
         spinner.setSimpleItems(labels);
         spinner.setText(labels[selectedChannelIndex], false);
         spinner.setOnItemClickListener((parent, view, position, id) -> selectedChannelIndex = position);
+    }
+
+    /** 是否为支付宝渠道（未授权支付宝 SDK 时过滤掉）。 */
+    private static boolean isAlipayChannel(RechargeMeta.PayChannel channel) {
+        if (PAY_METHOD_ALIPAY.equals(channel.id)) return true;
+        if (channel.id != null && channel.id.startsWith("ali_pay")) return true;
+        return channel.name != null && channel.name.contains("支付宝");
     }
 
     @Nullable
@@ -322,7 +336,9 @@ public abstract class BaseRechargeFragment extends Fragment implements RechargeH
         }
         if (url.startsWith("http")) {
             android.app.Activity activity = getActivity();
-            if (activity == null) {
+            Context ctx = getContext();
+            if (activity == null || ctx == null
+                    || !EulaConsentManager.isSdkEnabled(ctx, ThirdPartySdk.ALIPAY)) {
                 view.loadUrl(url);
                 return true;
             }
