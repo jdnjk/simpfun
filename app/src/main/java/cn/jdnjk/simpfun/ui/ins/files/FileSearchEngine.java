@@ -84,8 +84,19 @@ public final class FileSearchEngine {
     /** 构建文件名匹配器：pattern 非空时才调用 */
     public static Matcher buildMatcher(Options o) throws PatternSyntaxException {
         int flags = o.caseSensitive ? 0 : (Pattern.CASE_INSENSITIVE | Pattern.UNICODE_CASE);
-        String regex = o.regex ? o.pattern : wildcardToRegex(o.pattern);
-        final Pattern p = Pattern.compile(regex, flags | Pattern.DOTALL);
+        if (o.regex) {
+            // 正则模式按“包含”匹配，例如 \.java$ 可匹配 xx.java，直接输入 java 可匹配文件名中含 java 的项
+            final Pattern p = Pattern.compile(o.pattern, flags | Pattern.DOTALL);
+            return name -> p.matcher(name).find();
+        }
+        boolean hasWildcard = o.pattern.indexOf('*') >= 0 || o.pattern.indexOf('?') >= 0;
+        if (!hasWildcard) {
+            // 普通关键词按“包含”匹配，而不是要求整个文件名完全相等
+            final Pattern p = Pattern.compile(Pattern.quote(o.pattern), flags);
+            return name -> p.matcher(name).find();
+        }
+        // 含 * ? 的通配符仍按整个文件名匹配，如 *.txt 匹配以 .txt 结尾的文件
+        final Pattern p = Pattern.compile(wildcardToRegex(o.pattern), flags | Pattern.DOTALL);
         return name -> p.matcher(name).matches();
     }
 

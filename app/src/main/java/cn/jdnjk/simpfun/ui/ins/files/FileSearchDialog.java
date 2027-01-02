@@ -7,6 +7,7 @@ import android.os.Looper;
 import android.text.InputType;
 import android.util.TypedValue;
 import android.view.Gravity;
+import android.view.LayoutInflater;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.ArrayAdapter;
@@ -71,8 +72,8 @@ public final class FileSearchDialog {
         /** 服务器面板是否走 SFTP（双页模式 true，单页 HTTP 模式 false） */
         boolean useSftpBackend();
 
-        /** 点击结果后跳转到该目录（主线程调用） */
-        void navigateTo(String path);
+        /** 点击结果后跳转到该文件所在父目录，并自动选中、滚动展示该文件（主线程调用） */
+        void navigateToResult(String targetPath);
     }
 
     private FileSearchDialog() {
@@ -92,7 +93,7 @@ public final class FileSearchDialog {
 
         final EditText etPattern = new EditText(context);
         etPattern.setSingleLine(true);
-        etPattern.setHint("文件名，支持 * ? 通配符");
+        etPattern.setHint("文件名关键词，支持 * ? 通配符（默认包含匹配）");
         container.addView(etPattern);
 
         final CheckBox cbSubdirs = new CheckBox(context);
@@ -454,31 +455,33 @@ public final class FileSearchDialog {
         }
         String root = target.currentPath() == null ? "/" : target.currentPath();
         final androidx.appcompat.app.AlertDialog[] resultHolder = new androidx.appcompat.app.AlertDialog[1];
-        List<String> lines = new ArrayList<>();
-        for (FileSearchEngine.Match m : results) {
-            String rel = m.path;
-            if (root.length() > 1 && rel.startsWith(root)) {
-                rel = rel.substring(root.length());
-            }
-            if (rel.startsWith("/")) rel = rel.substring(1);
-            String sizeText = m.dir ? "目录" : formatSize(m.size);
-            lines.add(m.name + "  (" + sizeText + ")\n" + rel);
-        }
         ListView listView = new ListView(context);
-        ArrayAdapter<String> adapter = new ArrayAdapter<String>(context,
-                android.R.layout.simple_list_item_1, lines) {
-            @Override public View getView(int position, View convertView, ViewGroup parent) {
-                View v = super.getView(position, convertView, parent);
-                ((TextView) v).setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+        ArrayAdapter<FileSearchEngine.Match> adapter = new ArrayAdapter<FileSearchEngine.Match>(
+                context, 0, results) {
+            @Override
+            public View getView(int position, View convertView, ViewGroup parent) {
+                View v = convertView != null ? convertView : LayoutInflater.from(context)
+                        .inflate(R.layout.item_file_search_result, parent, false);
+                FileSearchEngine.Match m = getItem(position);
+                TextView name = v.findViewById(R.id.tv_search_name);
+                TextView meta = v.findViewById(R.id.tv_search_meta);
+                name.setText(m == null ? "" : m.name);
+                if (m != null) {
+                    String rel = m.path;
+                    if (root.length() > 1 && rel.startsWith(root)) {
+                        rel = rel.substring(root.length());
+                    }
+                    if (rel.startsWith("/")) rel = rel.substring(1);
+                    String sizeText = m.dir ? "目录" : formatSize(m.size);
+                    meta.setText(sizeText + " · " + rel);
+                }
                 return v;
             }
         };
         listView.setAdapter(adapter);
         listView.setOnItemClickListener((parent, view, position, id) -> {
             FileSearchEngine.Match m = results.get(position);
-            int cut = m.path.lastIndexOf('/');
-            String parentDir = cut > 0 ? m.path.substring(0, cut + 1) : "/";
-            target.navigateTo(parentDir);
+            target.navigateToResult(m.path);
             if (resultHolder[0] != null) {
                 try {
                     resultHolder[0].dismiss();

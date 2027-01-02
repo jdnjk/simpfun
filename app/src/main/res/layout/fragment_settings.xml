@@ -101,11 +101,24 @@
             android:text="关于应用" />
 
         <com.google.android.material.card.MaterialCardView
-            android:id="@+id/option_check_update"
+            android:id="@+id/option_eula"
             style="@style/Widget.Simpfun.Settings.Item"
             android:clickable="true"
             android:focusable="true"
             app:shapeAppearanceOverlay="@style/ShapeAppearance.Simpfun.Item.First">
+
+            <include
+                android:id="@+id/row_eula"
+                layout="@layout/view_settings_entry_row" />
+        </com.google.android.material.card.MaterialCardView>
+
+        <com.google.android.material.card.MaterialCardView
+            android:id="@+id/option_check_update"
+            style="@style/Widget.Simpfun.Settings.Item"
+            android:layout_marginTop="3dp"
+            android:clickable="true"
+            android:focusable="true"
+            app:shapeAppearanceOverlay="@style/ShapeAppearance.Simpfun.Item.Middle">
 
             <include
                 android:id="@+id/row_check_update"

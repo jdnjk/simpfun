@@ -48,7 +48,18 @@ public final class EulaConsentDialog {
         if (activity.isFinishing() || activity.isDestroyed()) {
             return;
         }
-        new Impl(activity, listener).show();
+        new Impl(activity, listener, false).show();
+    }
+
+    /**
+     * 设置页重新同意/修改授权时使用：沿用已保存的勾选状态，允许取消或下拉关闭，
+     * 点“不同意”不再退出应用。
+     */
+    public static void showManage(@NonNull Activity activity, @Nullable OnConsentListener listener) {
+        if (activity.isFinishing() || activity.isDestroyed()) {
+            return;
+        }
+        new Impl(activity, listener, true).show();
     }
 
     private static final class Impl {
@@ -56,6 +67,7 @@ public final class EulaConsentDialog {
         private final Activity activity;
         @Nullable
         private final OnConsentListener listener;
+        private final boolean managementMode;
         private final boolean[] docAgreed = new boolean[EulaDocument.values().length];
         private final boolean[] sdkEnabled = new boolean[ThirdPartySdk.values().length];
 
@@ -65,9 +77,14 @@ public final class EulaConsentDialog {
         private TextView tvError;
         private int step = 1;
 
-        Impl(Activity activity, @Nullable OnConsentListener listener) {
+        Impl(Activity activity, @Nullable OnConsentListener listener, boolean managementMode) {
             this.activity = activity;
             this.listener = listener;
+            this.managementMode = managementMode;
+            for (EulaDocument doc : EulaDocument.values()) {
+                docAgreed[doc.ordinal()] = managementMode
+                        && EulaConsentManager.isDocumentAgreed(activity, doc);
+            }
             for (ThirdPartySdk sdk : ThirdPartySdk.values()) {
                 sdkEnabled[sdk.ordinal()] = EulaConsentManager.isSdkEnabled(activity, sdk);
             }
@@ -84,23 +101,30 @@ public final class EulaConsentDialog {
             bindSdkRows(inflater, root.findViewById(R.id.containerSdks));
 
             MaterialButton btnDecline = root.findViewById(R.id.btnEulaDecline);
-            btnDecline.setOnClickListener(v -> confirmExit());
+            if (managementMode) {
+                btnDecline.setText("取消");
+                btnDecline.setOnClickListener(v -> dismiss());
+            } else {
+                btnDecline.setOnClickListener(v -> confirmExit());
+            }
             root.findViewById(R.id.btnEulaContinue).setOnClickListener(v -> onContinueClicked());
             root.findViewById(R.id.btnSdkBack).setOnClickListener(v -> showStep(1));
             root.findViewById(R.id.btnSdkDone).setOnClickListener(v -> onDoneClicked());
 
             dialog = new BottomSheetDialog(activity, R.style.ThemeOverlay_Simpfun_BottomSheet);
             dialog.setContentView(root);
-            dialog.setCancelable(false);
-            dialog.setCanceledOnTouchOutside(false);
+            dialog.setCancelable(managementMode);
+            dialog.setCanceledOnTouchOutside(managementMode);
             dialog.setOnKeyListener((d, keyCode, event) -> {
                 if (keyCode == KeyEvent.KEYCODE_BACK && event.getAction() == KeyEvent.ACTION_UP) {
                     if (step == 2) {
                         showStep(1);
-                    } else {
-                        confirmExit();
+                        return true;
                     }
-                    return true;
+                    if (!managementMode) {
+                        confirmExit();
+                        return true;
+                    }
                 }
                 return false;
             });
@@ -108,12 +132,18 @@ public final class EulaConsentDialog {
                 BottomSheetBehavior<FrameLayout> behavior = dialog.getBehavior();
                 behavior.setState(BottomSheetBehavior.STATE_EXPANDED);
                 behavior.setSkipCollapsed(true);
-                // 必选协议流程不允许拖拽关闭
-                behavior.setDraggable(false);
-                behavior.setHideable(false);
+                // 首次同意时不允许拖拽关闭；设置页重新同意允许下拉关闭
+                behavior.setDraggable(managementMode);
+                behavior.setHideable(managementMode);
             });
             dialog.show();
             showStep(1);
+        }
+
+        private void dismiss() {
+            if (dialog != null && dialog.isShowing()) {
+                dialog.dismiss();
+            }
         }
 
         private void bindAgreementRows(LayoutInflater inflater, LinearLayout container) {

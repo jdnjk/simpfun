@@ -511,6 +511,20 @@ class FilePaneViews {
         }
     }
 
+    /** 将列表滚动到指定位置，保证该条目出现在屏幕可见区域。 */
+    void scrollToPositionVisible(int position) {
+        if (destroyed || recyclerView == null) return;
+        recyclerView.post(() -> {
+            if (destroyed || recyclerView == null) return;
+            RecyclerView.LayoutManager layoutManager = recyclerView.getLayoutManager();
+            if (layoutManager instanceof LinearLayoutManager) {
+                ((LinearLayoutManager) layoutManager).scrollToPositionWithOffset(position, 0);
+            } else {
+                recyclerView.scrollToPosition(position);
+            }
+        });
+    }
+
     void stopRefreshing() {
         if (!destroyed && swipeRefreshLayout != null) {
             swipeRefreshLayout.setRefreshing(false);

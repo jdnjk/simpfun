@@ -61,6 +61,8 @@ public class SettingsFragment extends Fragment {
             devEntry.setVisibility(View.GONE);
             devSection.setVisibility(View.GONE);
         }
+        bindEntry(root.findViewById(R.id.option_eula), R.drawable.ic_verified,
+                "协议与授权", "查看协议、管理 SDK 授权或撤销同意");
         bindEntry(root.findViewById(R.id.option_check_update), R.drawable.ic_system_update,
                 "检查更新", "当前版本 " + BuildConfig.VERSION_NAME);
         bindEntry(root.findViewById(R.id.option_about), R.drawable.ic_info,
@@ -79,6 +81,8 @@ public class SettingsFragment extends Fragment {
                 navigateTo(new ServicesToolsFragment(), "services"));
         root.findViewById(R.id.option_about).setOnClickListener(v ->
                 navigateTo(new AboutFragment(), "about"));
+        root.findViewById(R.id.option_eula).setOnClickListener(v ->
+                navigateTo(new EulaSettingsFragment(), "eula"));
         root.findViewById(R.id.option_check_update).setOnClickListener(v -> checkUpdateManually());
 
         if (getActivity() instanceof SettingsActivity activity) {

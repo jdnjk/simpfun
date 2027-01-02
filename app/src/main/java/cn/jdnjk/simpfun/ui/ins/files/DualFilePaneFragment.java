@@ -332,9 +332,9 @@ public class DualFilePaneFragment extends Fragment {
                 @Override public String currentPath() { return localFilePaneFragment.getCurrentPathForHost(); }
                 @Override public int deviceId() { return -1; }
                 @Override public boolean useSftpBackend() { return false; }
-                @Override public void navigateTo(String path) {
+                @Override public void navigateToResult(String targetPath) {
                     activatePane(slot.side);
-                    localFilePaneFragment.navigateToPathForHost(path);
+                    localFilePaneFragment.navigateToPathAndSelectForHost(targetPath);
                 }
             });
         } else if (fragment instanceof FilePaneFragment filePaneFragment) {
@@ -344,9 +344,9 @@ public class DualFilePaneFragment extends Fragment {
                 @Override public String currentPath() { return filePaneFragment.getCurrentPathForHost(); }
                 @Override public int deviceId() { return deviceId; }
                 @Override public boolean useSftpBackend() { return true; }
-                @Override public void navigateTo(String path) {
+                @Override public void navigateToResult(String targetPath) {
                     activatePane(slot.side);
-                    filePaneFragment.navigateToPathForHost(path);
+                    filePaneFragment.navigateToPathAndSelectForHost(targetPath);
                 }
             });
         }

@@ -217,9 +217,14 @@ public class FileEditorActivity extends AppCompatActivity {
         ViewCompat.setOnApplyWindowInsetsListener(root, (view, windowInsets) -> {
             Insets insets = windowInsets.getInsets(
                     WindowInsetsCompat.Type.systemBars() | WindowInsetsCompat.Type.displayCutout());
-            view.setPadding(insets.left, insets.top, insets.right, insets.bottom);
+            // edge-to-edge 下 adjustResize 不会缩小窗口，需要自己把输入法高度作为底部内边距，
+            // 否则底部弹出的搜索面板会被输入法遮挡。
+            Insets ime = windowInsets.getInsets(WindowInsetsCompat.Type.ime());
+            int bottom = Math.max(insets.bottom, ime.bottom);
+            view.setPadding(insets.left, insets.top, insets.right, bottom);
             return WindowInsetsCompat.CONSUMED;
         });
+        ViewCompat.requestApplyInsets(root);
     }
 
     private void updateUIState() {

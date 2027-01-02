@@ -406,7 +406,8 @@ public class McpBuiltinTools {
         FileSearchTool(Context context) { super(context); }
         @Override public String getName() { return "file_search"; }
         @Override public String getDescription() {
-            return "在简幻欢服务器指定目录下按文件名搜索文件。pattern 支持通配符（* 任意序列、? 单字符），regex=true 时按正则解析；"
+            return "在简幻欢服务器指定目录下按文件名搜索文件。pattern 直接输入关键词时按“包含”匹配文件名，"
+                    + "支持通配符（* 任意序列、? 单字符，通配符需匹配整个文件名，如 *.jar），regex=true 时按正则包含匹配；"
                     + "recursive=true 时递归搜索子目录；min_size/max_size（单位字节，-1 表示不限制）可按大小过滤。";
         }
         @Override public JSONObject getInputSchema() {
@@ -424,7 +425,7 @@ public class McpBuiltinTools {
                 props.put("path", path);
                 JSONObject pattern = new JSONObject();
                 pattern.put("type", "string");
-                pattern.put("description", "文件名匹配表达式，如 *.jar 或 config(?).yml");
+                pattern.put("description", "文件名关键词或匹配表达式，直接输入关键词按包含匹配；如 *.jar（通配符需匹配整个文件名）或 config(?).yml");
                 props.put("pattern", pattern);
                 JSONObject recursive = new JSONObject();
                 recursive.put("type", "boolean");

@@ -61,6 +61,9 @@ public class LocalFilePaneFragment extends Fragment implements FilePaneViews.Cal
     private FilePaneState state;
     private FilePaneViews views;
     private LocalFileListController listController;
+    /** 搜索结果点击后，等待列表加载完成要自动选中的目标完整路径 */
+    @Nullable
+    private String pendingSelectPath;
 
     private String getSortKey() {
         if (getArguments() != null) {
@@ -369,9 +372,33 @@ public class LocalFilePaneFragment extends Fragment implements FilePaneViews.Cal
         if (views == null) {
             return;
         }
+        int scrollTarget = applyPendingSelection();
         views.renderSelection();
         views.notifyFileListChanged();
         views.updateEmptyView();
+        if (scrollTarget >= 0) {
+            views.scrollToPositionVisible(scrollTarget);
+        }
+    }
+
+    /**
+     * 列表加载完成后，如存在待选中的搜索目标则选中它并返回其下标，否则返回 -1。
+     */
+    private int applyPendingSelection() {
+        if (pendingSelectPath == null) {
+            return -1;
+        }
+        String target = pendingSelectPath;
+        pendingSelectPath = null;
+        List<FileItem> items = state.getFileList();
+        for (int i = 0; i < items.size(); i++) {
+            FileItem item = items.get(i);
+            if (!item.isParentEntry() && target.equals(state.getItemPath(item))) {
+                state.selectOnly(item);
+                return i;
+            }
+        }
+        return -1;
     }
 
     boolean clearSelectionForHost() {
@@ -949,6 +976,7 @@ public class LocalFilePaneFragment extends Fragment implements FilePaneViews.Cal
     }
 
     private void navigateToPath(String path) {
+        pendingSelectPath = null;
         state.navigateTo(path);
         onPathChangedAfterStateUpdate();
     }
@@ -956,6 +984,19 @@ public class LocalFilePaneFragment extends Fragment implements FilePaneViews.Cal
     /** 由宿主（双页搜索对话框）调用：跳转到指定目录。 */
     void navigateToPathForHost(String path) {
         navigateToPath(path);
+    }
+
+    /**
+     * 由宿主（双页搜索对话框）调用：跳转到目标文件所在父目录，
+     * 列表加载完成后自动选中该文件并滚动到可见位置。
+     */
+    void navigateToPathAndSelectForHost(String targetPath) {
+        String safeTarget = FilePathUtils.sanitizePath(targetPath);
+        String parentDir = FilePathUtils.getParentPath(safeTarget);
+        pendingSelectPath = null;
+        state.navigateTo(parentDir);
+        pendingSelectPath = safeTarget;
+        onPathChangedAfterStateUpdate();
     }
 
     private void onPathChangedAfterStateUpdate() {

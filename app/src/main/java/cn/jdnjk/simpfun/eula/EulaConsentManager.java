@@ -36,6 +36,28 @@ public final class EulaConsentManager {
         return prefs(context).getBoolean(sdk.getPrefKey(), true);
     }
 
+    /** 单独修改某个第三方 SDK 的启用状态（设置页直接切换时使用）。 */
+    public static void setSdkEnabled(@NonNull Context context, @NonNull ThirdPartySdk sdk, boolean enabled) {
+        prefs(context).edit().putBoolean(sdk.getPrefKey(), enabled).apply();
+    }
+
+    /**
+     * 撤销全部同意：清除协议同意记录并将所有第三方 SDK 显式关闭，
+     * 下次使用需要重新走协议同意流程。
+     */
+    public static void revokeConsent(@NonNull Context context) {
+        SharedPreferences.Editor editor = prefs(context).edit();
+        editor.putBoolean(KEY_ACCEPTED, false);
+        for (EulaDocument doc : EulaDocument.values()) {
+            editor.putBoolean(doc.getPrefKey(), false);
+        }
+        for (ThirdPartySdk sdk : ThirdPartySdk.values()) {
+            // 必须显式写 false：未设置时 isSdkEnabled 默认返回 true
+            editor.putBoolean(sdk.getPrefKey(), false);
+        }
+        editor.apply();
+    }
+
     /** 保存本次同意结果：文档同意项与 SDK 启用状态。 */
     public static void saveConsent(@NonNull Context context,
                                    @NonNull Map<EulaDocument, Boolean> documents,

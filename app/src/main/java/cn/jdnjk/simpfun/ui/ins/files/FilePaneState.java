@@ -236,6 +236,16 @@ class FilePaneState {
         resetSwipeSelectionAnchor();
     }
 
+    /** 只选中指定条目（用于搜索结果跳转后自动选中）；传 null 或上级目录项则仅清空选择。 */
+    void selectOnly(FileItem item) {
+        clearSelection();
+        if (item == null || item.isParentEntry()) {
+            return;
+        }
+        selectedPaths.add(getItemPath(item));
+        selectionMode = true;
+    }
+
     void selectBySwipe(int position) {
         if (position < 0 || position >= fileList.size()) {
             return;
